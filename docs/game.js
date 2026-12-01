@@ -10,6 +10,7 @@ const CEILING = 22;
 const SAVE_KEY = "eight-ball-prototype-v2";
 const CAMPAIGN_KEY = "eight-ball-campaign-progress-v1";
 const CONTROL_LAYOUT_KEY = "eight-ball-control-layout-v4";
+const MUSIC_ENABLED_KEY = "eight-ball-music-enabled";
 const PLAYER_SHOT_SPEED = 780;
 const PLAYER_SHOT_RANGE = 900;
 const ENEMY_SHOT_SPEED = 340;
@@ -52,6 +53,7 @@ const ui = {
   ammo: document.getElementById("ammoText"),
   checkpoint: document.getElementById("checkpointText"),
   pause: document.getElementById("pauseDialog"),
+  musicEnabled: document.getElementById("musicEnabled"),
   defeat: document.getElementById("defeatDialog"),
   victory: document.getElementById("victoryDialog"),
   prologueStatus: document.getElementById("prologueStatus"),
@@ -104,7 +106,7 @@ const enemyPlan = [
   { centerX: 1057, spawnBottom: GROUND, kind: "sprinter", hp: 2, behavior: "dash", arenaMin: 0, arenaMax: 1740 },
   { centerX: 1345, spawnBottom: 285, kind: "rookie", hp: 2, passive: true, dropsHealth: true, behavior: "guard", arenaMin: 1250, arenaMax: 1440 },
   { centerX: 2822, spawnBottom: 180, kind: "high", hp: 2, ranged: true, behavior: "crouchShooter", activationX: 1680, deactivationX: 2920, arenaMin: 2730, arenaMax: 2910 },
-  { centerX: 2987, spawnBottom: GROUND, kind: "shield", hp: 5, armored: true, behavior: "heavy", activationX: 2700, deactivationX: 3300, arenaMin: 2780, arenaMax: 3240 },
+  { centerX: 2987, spawnBottom: GROUND, kind: "shield", hp: 5, armored: true, behavior: "heavy", gatekeeper: true, activationX: 2700, deactivationX: 3300, arenaMin: 2780, arenaMax: 3240 },
   { centerX: 3722, spawnBottom: 430, kind: "high", hp: 2, ranged: true, dropsHealth: true, behavior: "turret", gatekeeper: true, arenaMin: 3650, arenaMax: 3835 },
   { centerX: 4127, spawnBottom: GROUND, kind: "sprinter", hp: 3, behavior: "dash", arenaMin: 2570, arenaMax: 4420 },
 ];
@@ -114,7 +116,7 @@ const instructions = [
   [445, "Удар языком", "Подойди к рыцарю и нажми J", "Подойди к рыцарю и нажми «Удар»"],
   [900, "Двойной прыжок", "Нажми W / ↑ ещё раз в воздухе", "Нажми «Прыжок» ещё раз в воздухе"],
   [2080, "Дальний выстрел", "Стреляй по щуке на L", "Стреляй по щуке кнопкой «Плевок»"],
-  [2490, "Тяжёлый враг", "Сломай защиту: в прыжке ↓ + J", "В прыжке нажми кнопку «Вниз»"],
+  [2490, "Победи тяжеловеса", "Сломай защиту: в прыжке ↓ + J", "В прыжке нажми кнопку «Вниз»"],
   [3290, "Метни шляпу", "Возвратный бросок: K", "Нажми кнопку «Шляпа»"],
   [4180, "Присядь перед трубой", "Удерживай S / ↓ и двигайся вправо", "Удерживай «Присесть» и двигайся вправо"],
 ];
@@ -147,29 +149,113 @@ const state = {
 };
 
 let audioContext = null;
+const SCORE_STEP = 15 / 140;
+const SCORE_LOOKAHEAD = 0.13;
+const SCORE_GAIN = 0.49;
+const PAUSE_SCORE_GAIN = 0.13;
+const RIFF_ROOT = 40;
+// Sixteenth-note offsets above the low E, with null for a rest.
+const LEVEL_RIFFS = [
+  [0, 0, null, 0, 3, null, 0, 0, 6, null, 5, 0, null, 0, 3, null],
+  [0, null, 0, 0, 1, 1, null, 0, 5, null, 3, 3, 0, null, 7, null],
+  [0, 0, null, 0, 3, 0, 0, null, -2, 0, 5, null, 3, 0, 0, null],
+  [1, 1, null, 1, 3, null, 0, 0, 10, 10, null, 7, 6, 5, 3, null],
+  [0, 0, 0, null, 6, null, 0, 0, 7, 0, null, 5, 3, null, 0, 0],
+  [0, null, 0, 0, 3, null, 5, 0, 1, 1, 0, null, 8, 7, 6, null],
+  [0, 0, null, 0, -2, 0, 3, null, 5, 0, null, 0, 6, 6, 5, null],
+  [1, null, 1, 1, 3, null, 0, 0, 10, null, 7, 7, 6, 5, 3, null],
+];
+const LEVEL_FORMS = [
+  ["intro", "intro", "tease", "intro"],
+  ["riff", "riff", "answer", "riff", "answer", "break", "riff", "answer"],
+  ["break", "break", "solo", "solo", "solo", "solo", "reprise", "reprise", "answer", "riff"],
+  ["reprise", "answer", "riff", "break", "solo", "solo", "solo", "solo", "reprise", "answer", "riff", "reprise"],
+];
+const RIFF_DRUMS = {
+  intro: [[0, 8], [4, 12], [2, 6, 10, 14]],
+  riff: [[0, 3, 6, 8, 11, 14], [4, 12], [2, 6, 10, 14, 15]],
+  answer: [[0, 3, 7, 8, 10], [4, 12], [0, 2, 6, 8, 10, 14]],
+  break: [[0, 11], [8], [6, 14]],
+  solo: [[0, 6, 8, 11], [4, 12], [2, 6, 10, 14]],
+  reprise: [[0, 3, 6, 8, 10, 11, 14], [4, 12], [0, 2, 4, 6, 8, 10, 12, 14, 15]],
+};
+const COUNTER_RIFFS = [
+  [[2, 7], [6, 10], [9, 12], [13, 7]],
+  [[2, 12], [5, 15], [8, 10], [14, 5]],
+  [[2, 5], [6, 7], [10, 10], [13, 12]],
+  [[2, 10], [6, 7], [9, 3], [14, 1]],
+];
+// Each solo note specifies its step, MIDI pitch, length, and optional bend.
+const SOLO_LINES = [
+  [[1, 76, 2], [4, 79, 2], [6, 81, 1], [7, 83, 4, 1], [12, 86, 2], [14, 83, 2]],
+  [[0, 84, 5, 0.6], [6, 83, 2], [8, 79, 2], [10, 76, 2], [13, 79, 2], [15, 81, 1]],
+  [[0, 81, 2], [2, 78, 2], [5, 74, 2], [7, 78, 1], [8, 81, 3], [12, 86, 2], [14, 88, 2]],
+  [[0, 87, 3], [4, 83, 2], [6, 78, 2], [9, 81, 1], [10, 78, 1], [11, 75, 1], [12, 76, 4, 0.5]],
+  [[0, 88, 4, 0.7], [5, 86, 1], [6, 83, 1], [7, 81, 1], [8, 79, 3], [12, 83, 2], [14, 86, 2]],
+  [[0, 84, 3], [4, 88, 3], [8, 91, 4, 0.8], [13, 88, 1], [14, 84, 2]],
+  [[1, 86, 2], [4, 81, 2], [6, 78, 2], [8, 81, 1], [9, 86, 1], [10, 90, 2], [13, 88, 3]],
+  [[0, 87, 2], [3, 83, 3], [7, 78, 1], [8, 81, 1], [9, 83, 1], [10, 87, 1], [12, 88, 4, 0.8]],
+];
+const SOLO_ROOTS = [40, 36, 38, 47];
+const BOSS_RIFFS = [[0, 0, 3, 6, 5], [0, 1, 0, 7, 3], [0, -2, 3, 5, 6], [1, 3, 7, 6, 0]];
+const soundtrack = {
+  bus: null,
+  guitar: null,
+  counterGuitar: null,
+  leadGuitar: null,
+  hatFilter: null,
+  driveCurve: null,
+  gainTarget: 0,
+  mode: null,
+  noiseBuffer: null,
+  enabled: true,
+  landedHit: false,
+  furthestX: 0,
+  step: 0,
+  pauseStep: 0,
+  stage: 0,
+  formBar: -1,
+  nextStepAt: 0,
+  lastBossBeat: -1,
+};
 
 function ensureAudio() {
   if (!audioContext) {
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
     if (AudioContextClass) audioContext = new AudioContextClass();
   }
-  if (audioContext?.state === "suspended") audioContext.resume();
+  if (audioContext?.state === "suspended" || audioContext?.state === "interrupted") {
+    audioContext.resume().catch(() => {});
+  }
 }
 
 function tone(frequency, duration, options = {}) {
   if (!audioContext) return;
   const oscillator = audioContext.createOscillator();
   const gain = audioContext.createGain();
-  const start = audioContext.currentTime + (options.delay || 0);
+  const start = options.at ?? audioContext.currentTime + (options.delay || 0);
   oscillator.type = options.type || "square";
   oscillator.frequency.setValueAtTime(frequency, start);
   if (options.endFrequency) {
     oscillator.frequency.exponentialRampToValueAtTime(options.endFrequency, start + duration);
   }
-  gain.gain.setValueAtTime(options.volume || 0.035, start);
+  const volume = options.volume ?? 0.035;
+  if (options.output) {
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(volume, start + (options.attack ?? 0.006));
+    if (!options.endFrequency) {
+      gain.gain.exponentialRampToValueAtTime(volume * 0.62, start + duration * 0.55);
+    }
+  } else {
+    gain.gain.setValueAtTime(volume, start);
+  }
+  if (options.bend) {
+    oscillator.frequency.setValueAtTime(frequency, start + duration * 0.3);
+    oscillator.frequency.exponentialRampToValueAtTime(frequency * 2 ** (options.bend / 12), start + duration * 0.8);
+  }
   gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
   oscillator.connect(gain);
-  gain.connect(audioContext.destination);
+  gain.connect(options.output || audioContext.destination);
   oscillator.start(start);
   oscillator.stop(start + duration);
 }
@@ -226,6 +312,313 @@ function playSound(name) {
     tone(660, 0.16, { delay: 0.2, volume: 0.035 });
   }
   if (name === "enemyShot") tone(260, 0.13, { endFrequency: 120, type: "sawtooth", volume: 0.028 });
+}
+
+function stopSoundtrack() {
+  if (!soundtrack.bus) return;
+  const bus = soundtrack.bus;
+  bus.gain.setTargetAtTime(0, audioContext.currentTime, 0.008);
+  setTimeout(() => bus.disconnect(), 65);
+  soundtrack.bus = null;
+  soundtrack.guitar = null;
+  soundtrack.counterGuitar = null;
+  soundtrack.leadGuitar = null;
+  soundtrack.hatFilter = null;
+  soundtrack.lastBossBeat = -1;
+}
+
+function resetSoundtrack() {
+  stopSoundtrack();
+  soundtrack.landedHit = false;
+  soundtrack.furthestX = 0;
+  soundtrack.step = 0;
+  soundtrack.pauseStep = 0;
+  soundtrack.stage = 0;
+  soundtrack.formBar = -1;
+}
+
+function midiFrequency(midi) {
+  return 440 * 2 ** ((midi - 69) / 12);
+}
+
+function musicNote(midi, at, duration, volume, type = "triangle", output = soundtrack.bus) {
+  tone(midiFrequency(midi), duration, { at, volume, type, output });
+}
+
+function guitarAmp(at, cutoff, volume, pan) {
+  if (!soundtrack.driveCurve) {
+    soundtrack.driveCurve = Float32Array.from({ length: 2049 }, (_, i) => Math.tanh(8 * (i / 1024 - 1)));
+  }
+  const drive = audioContext.createWaveShaper();
+  drive.curve = soundtrack.driveCurve;
+  drive.oversample = "2x";
+  const cabinet = audioContext.createBiquadFilter();
+  cabinet.type = "lowpass";
+  cabinet.frequency.setValueAtTime(cutoff, at);
+  cabinet.Q.setValueAtTime(0.65, at);
+  const guitarLevel = audioContext.createGain();
+  guitarLevel.gain.setValueAtTime(volume, at);
+  drive.connect(cabinet);
+  cabinet.connect(guitarLevel);
+  const panner = audioContext.createStereoPanner?.();
+  if (panner) {
+    panner.pan.setValueAtTime(pan, at);
+    guitarLevel.connect(panner);
+    panner.connect(soundtrack.bus);
+  } else {
+    guitarLevel.connect(soundtrack.bus);
+  }
+  return drive;
+}
+
+function connectRiffInstruments(at) {
+  soundtrack.guitar = guitarAmp(at, 2080, 0.23, -0.28);
+  soundtrack.counterGuitar = guitarAmp(at, 2650, 0.16, 0.36);
+  soundtrack.leadGuitar = guitarAmp(at, 3300, 0.23, 0);
+
+  const hatFilter = audioContext.createBiquadFilter();
+  hatFilter.type = "highpass";
+  hatFilter.frequency.setValueAtTime(6100, at);
+  hatFilter.connect(soundtrack.bus);
+  soundtrack.hatFilter = hatFilter;
+}
+
+function guitarChord(midi, at, duration, accent = false) {
+  musicNote(midi, at, duration, accent ? 0.145 : 0.105, "sawtooth", soundtrack.guitar);
+  musicNote(midi + 7.04, at, duration, accent ? 0.092 : 0.061, "sawtooth", soundtrack.guitar);
+  if (accent) musicNote(midi + 12.06, at, duration * 0.84, 0.052, "square", soundtrack.guitar);
+}
+
+function musicKick(at, volume) {
+  tone(156, 0.15, { at, endFrequency: 43, type: "triangle", volume, output: soundtrack.bus });
+}
+
+function musicNoise(at, duration, volume, output = soundtrack.bus) {
+  if (!soundtrack.noiseBuffer) {
+    const length = Math.ceil(audioContext.sampleRate * 0.18);
+    soundtrack.noiseBuffer = audioContext.createBuffer(1, length, audioContext.sampleRate);
+    const data = soundtrack.noiseBuffer.getChannelData(0);
+    for (let i = 0; i < length; i += 1) data[i] = Math.random() * 2 - 1;
+  }
+  const source = audioContext.createBufferSource();
+  const gain = audioContext.createGain();
+  source.buffer = soundtrack.noiseBuffer;
+  gain.gain.setValueAtTime(volume, at);
+  gain.gain.exponentialRampToValueAtTime(0.0001, at + duration);
+  source.connect(gain);
+  gain.connect(output);
+  source.start(at, 0, duration);
+}
+
+function musicSnare(at, volume) {
+  musicNoise(at, 0.10, volume);
+  tone(218, 0.09, { at, endFrequency: 145, type: "triangle", volume: volume * 0.42, output: soundtrack.bus });
+}
+
+function levelMusicStage() {
+  const x = soundtrack.furthestX;
+  if (x >= 3500) return 3;
+  if (x >= 1740) return 2;
+  return Number(soundtrack.landedHit || x >= 1030);
+}
+
+function advanceLevelForm() {
+  const { stage, formBar } = soundtrack;
+  const form = LEVEL_FORMS[stage];
+  const wanted = levelMusicStage();
+  const finishingSolo = stage === 2 && formBar >= 0 && formBar < form.lastIndexOf("solo");
+  if (wanted > stage && !finishingSolo) {
+    // Even a fast player gets the first solo before the reprise.
+    soundtrack.stage = stage < 2 ? Math.min(wanted, 2) : wanted;
+    soundtrack.formBar = 0;
+  } else {
+    soundtrack.formBar = (formBar + 1) % form.length;
+  }
+}
+
+function playMusicPad(root, at, duration) {
+  for (const [interval, volume, type] of [[12, 0.063, "sine"], [19, 0.038, "triangle"], [24, 0.022, "sine"]]) {
+    tone(midiFrequency(root + interval), duration, { at, volume, type, attack: 0.14, output: soundtrack.bus });
+  }
+}
+
+function playSoloLine(line, tick, at) {
+  const note = SOLO_LINES[line].find(([when]) => when === tick);
+  if (!note) return;
+  const [, midi, count, bend] = note;
+  const duration = SCORE_STEP * count * 0.94;
+  tone(midiFrequency(midi), duration, {
+    at, volume: count > 2 ? 0.119 : 0.104, type: "sawtooth", bend, output: soundtrack.leadGuitar,
+  });
+  musicNote(midi - 12, at, duration * 0.77, 0.029, "triangle", soundtrack.leadGuitar);
+  if (count >= 2) {
+    musicNote(midi, at + SCORE_STEP * 3, duration * 0.72, 0.023, "triangle", soundtrack.counterGuitar);
+  }
+}
+
+function playLevelMusicStep(at) {
+  const step = soundtrack.step;
+  const tick = step % 16;
+  const bar = Math.floor(step / 16);
+  if (tick === 0) advanceLevelForm();
+  const { stage, formBar } = soundtrack;
+  const form = LEVEL_FORMS[stage];
+  const section = form[formBar];
+  const [kick, snare, hats] = RIFF_DRUMS[section === "tease" ? "intro" : section];
+
+  if (kick.includes(tick)) musicKick(at, section === "break" ? 0.071 : stage ? 0.11 : 0.08);
+  if (snare.includes(tick)) musicSnare(at, stage ? 0.084 : 0.051);
+  if (hats.includes(tick)) musicNoise(at, 0.032, tick % 4 === 2 ? 0.059 : 0.04, soundtrack.hatFilter);
+  if (tick === 15 && form[(formBar + 1) % form.length] !== section) {
+    musicNoise(at, 0.155, 0.033, soundtrack.hatFilter);
+    if (section !== "break") musicSnare(at, 0.047);
+  }
+
+  if (section === "intro" || section === "tease") {
+    if (tick === 0 || tick === 8) musicNote(RIFF_ROOT - 12, at, SCORE_STEP * 2.4, 0.078);
+    if (section === "tease" && tick === 0) playMusicPad(RIFF_ROOT, at, SCORE_STEP * 12);
+    if (section === "tease" && tick === 12) {
+      musicNote(RIFF_ROOT + 19, at, SCORE_STEP * 3, 0.05, "triangle", soundtrack.counterGuitar);
+    }
+    return;
+  }
+
+  if (section === "break") {
+    const root = formBar % 2 ? RIFF_ROOT - 2 : RIFF_ROOT;
+    if (tick === 0) {
+      playMusicPad(root, at, SCORE_STEP * 15);
+      guitarChord(root, at, SCORE_STEP * 4.1);
+    }
+    if (tick === 0 || tick === 11) musicNote(root - 12, at, SCORE_STEP * 2.8, 0.097);
+    if (tick === 14) musicNote(root + 19, at, SCORE_STEP * 1.7, 0.051, "triangle", soundtrack.counterGuitar);
+    return;
+  }
+
+  if (section === "solo") {
+    const line = formBar - form.indexOf("solo");
+    const root = SOLO_ROOTS[line];
+    if (tick === 0) playMusicPad(root, at, SCORE_STEP * 13);
+    if (tick === 0 || tick === 8) guitarChord(root, at, SCORE_STEP * 2.4);
+    if (tick % 2 === 0) musicNote(root - 12 + (tick === 6 || tick === 14 ? 7 : 0), at, SCORE_STEP * 1.7, 0.071);
+    playSoloLine(line + (stage === 3 ? 4 : 0), tick, at);
+    return;
+  }
+
+  const interval = LEVEL_RIFFS[bar % LEVEL_RIFFS.length][tick];
+  const isReprise = section === "reprise";
+  if (interval !== null) {
+    const accent = tick === 0 || tick === 8 || (isReprise && (tick === 4 || tick === 12));
+    guitarChord(RIFF_ROOT + interval, at, SCORE_STEP * (accent ? 1.45 : 0.76), accent);
+  }
+  if (tick % 2 === 0 || tick === 15) {
+    const root = RIFF_ROOT - 12 + (interval ?? (tick === 6 || tick === 14 ? 7 : 0));
+    musicNote(root, at, SCORE_STEP * 1.15, tick % 4 === 0 ? 0.093 : 0.069);
+  }
+  if (section === "answer" || isReprise) {
+    const counter = COUNTER_RIFFS[formBar % COUNTER_RIFFS.length].find(([when]) => when === tick);
+    if (counter) {
+      const note = RIFF_ROOT + 12 + counter[1];
+      musicNote(note, at, SCORE_STEP * 1.9, 0.083, "sawtooth", soundtrack.counterGuitar);
+      if (isReprise) musicNote(note + 7, at, SCORE_STEP * 1.35, 0.036, "triangle", soundtrack.counterGuitar);
+    }
+    if (isReprise && tick === 0) playMusicPad(RIFF_ROOT + (formBar % 2 ? -2 : 0), at, SCORE_STEP * 12);
+  }
+}
+
+function playBossMusic(now, audioNow) {
+  for (const note of state.boss.notes) {
+    const delay = (note.hitAt - now) / 1000;
+    if (delay > SCORE_LOOKAHEAD) break;
+    if (delay < -0.035 || note.beatIndex <= soundtrack.lastBossBeat) continue;
+    soundtrack.lastBossBeat = note.beatIndex;
+    const at = audioNow + Math.max(0.005, delay);
+    const phrase = Math.floor(note.beatIndex / 8);
+    const step = note.beatIndex % 8;
+    const midi = RIFF_ROOT + BOSS_RIFFS[phrase % BOSS_RIFFS.length][step];
+    guitarChord(midi, at, step === 4 ? 0.28 : 0.16, true);
+    musicNote(midi + 24, at, 0.096, 0.053, "square");
+    if (step === 4) {
+      playMusicPad(midi, at, 0.68);
+      musicNote(midi + (phrase % 2 ? 19 : 12), at, 0.33, 0.068, "sawtooth", soundtrack.counterGuitar);
+    }
+    if (step % 2 === 0) musicKick(at, 0.118);
+    else musicSnare(at, 0.084);
+  }
+}
+
+function playPauseMusicStep(at) {
+  const tick = soundtrack.pauseStep++ % 16;
+  if (tick === 0 || tick === 8) musicKick(at, 0.084);
+  if (tick === 4 || tick === 12) musicSnare(at, 0.054);
+  if (tick === 0 || tick === 3 || tick === 8 || tick === 11) {
+    guitarChord(RIFF_ROOT + (tick === 11 ? 3 : 0), at, 0.14, tick === 0);
+  }
+}
+
+function updateSoundtrack(now) {
+  if (state.running && state.mode === "level") {
+    soundtrack.furthestX = Math.max(soundtrack.furthestX, player.x);
+  }
+  const paused = !state.running && (ui.pause.open || (controlsEditing && wasRunningBeforeControlEdit));
+  if (!soundtrack.enabled || (!state.running && !paused) || document.hidden || audioContext?.state !== "running") {
+    stopSoundtrack();
+    return;
+  }
+  const audioNow = audioContext.currentTime;
+  const mode = state.mode === "boss" && paused ? "boss-pause" : state.mode;
+  const gain = paused ? PAUSE_SCORE_GAIN : SCORE_GAIN;
+  if (!soundtrack.bus || soundtrack.mode !== mode) {
+    stopSoundtrack();
+    soundtrack.bus = audioContext.createGain();
+    soundtrack.bus.gain.setValueAtTime(gain, audioNow);
+    soundtrack.bus.connect(audioContext.destination);
+    soundtrack.gainTarget = gain;
+    soundtrack.mode = mode;
+    soundtrack.nextStepAt = audioNow + 0.035;
+    connectRiffInstruments(audioNow);
+    if (mode === "boss-pause") soundtrack.pauseStep = 0;
+    if (mode === "boss") {
+      for (const note of state.boss.notes) {
+        if (note.hitAt < now) soundtrack.lastBossBeat = note.beatIndex;
+        else break;
+      }
+    }
+  } else if (soundtrack.gainTarget !== gain) {
+    soundtrack.gainTarget = gain;
+    soundtrack.bus.gain.setTargetAtTime(gain, audioNow, 0.05);
+  }
+  if (mode === "boss") {
+    playBossMusic(now, audioNow);
+    return;
+  }
+  if (soundtrack.nextStepAt < audioNow - 0.035) soundtrack.nextStepAt = audioNow + 0.025;
+  while (soundtrack.nextStepAt <= audioNow + SCORE_LOOKAHEAD) {
+    if (mode === "boss-pause") {
+      playPauseMusicStep(soundtrack.nextStepAt);
+    } else {
+      playLevelMusicStep(soundtrack.nextStepAt);
+      soundtrack.step += 1;
+    }
+    soundtrack.nextStepAt += SCORE_STEP;
+  }
+}
+
+function initializeMusicSetting() {
+  try {
+    soundtrack.enabled = localStorage.getItem(MUSIC_ENABLED_KEY) !== "off";
+  } catch {
+    // Audio still works when storage is disabled.
+  }
+  ui.musicEnabled.checked = soundtrack.enabled;
+  ui.musicEnabled.addEventListener("change", () => {
+    soundtrack.enabled = ui.musicEnabled.checked;
+    if (!soundtrack.enabled) stopSoundtrack();
+    try {
+      localStorage.setItem(MUSIC_ENABLED_KEY, soundtrack.enabled ? "on" : "off");
+    } catch {
+      // The preference remains active for this session.
+    }
+  });
 }
 
 function readSave() {
@@ -427,11 +820,14 @@ function setControlPosition(button, clientX, clientY) {
 }
 
 function startControlEdit() {
+  if (controlsEditing) return;
   wasRunningBeforeControlEdit = state.running;
   state.running = false;
   clearInputState();
   state.lastTime = performance.now();
+  syncBossTimeline(state.lastTime);
   controlsEditing = true;
+  updateSoundtrack(state.lastTime);
   document.body.classList.add("is-control-editing");
   document.getElementById("controlEditor").hidden = false;
   applyControlLayout();
@@ -447,6 +843,8 @@ function finishControlEdit() {
   stabilizeActors();
   state.running = wasRunningBeforeControlEdit;
   state.lastTime = performance.now();
+  syncBossTimeline(state.lastTime);
+  updateSoundtrack(state.lastTime);
   state.respawnUntil = performance.now() + 120;
 }
 
@@ -547,6 +945,7 @@ function clearInputState() {
 
 function resetWorld(useCheckpoint = true) {
   clearInputState();
+  resetSoundtrack();
   const now = performance.now();
   state.hintIndex = -1;
   state.hintSince = 0;
@@ -1316,6 +1715,7 @@ function damageEnemy(enemy, amount, attackKind, direction, now) {
     return;
   }
   enemy.passive = false;
+  soundtrack.landedHit = true;
   enemy.hp -= amount;
   playSound("enemyHit");
   enemy.hitUntil = now + 100;
@@ -1324,7 +1724,7 @@ function damageEnemy(enemy, amount, attackKind, direction, now) {
   if (enemy.hp <= 0) {
     enemy.alive = false;
     playSound("enemyDown");
-    if (enemy.gatekeeper) openDoor();
+    if (enemy.gatekeeper) tryOpenDoor(now);
     spawnDust(enemy.x + enemy.w / 2, enemy.y + enemy.h / 2, 12, 1.4);
     if (enemy.dropsHealth) {
       state.pickups.push({
@@ -1343,16 +1743,25 @@ function damageEnemy(enemy, amount, attackKind, direction, now) {
   }
 }
 
-function openDoor() {
+function tryOpenDoor(now) {
   if (state.doorOpen) return;
+  const remaining = state.enemies.find((enemy) => enemy.gatekeeper && enemy.alive);
+  if (remaining) {
+    state.message = remaining.behavior === "heavy"
+      ? "ДВЕРЬ ЗАКРЫТА · ПОБЕДИ ТЯЖЕЛОВЕСА"
+      : "ДВЕРЬ ЗАКРЫТА · ОСТАЛАСЬ ЦЕЛЬ ЗА ДВЕРЬЮ";
+    state.messageUntil = now + 2800;
+    return;
+  }
+
   state.doorOpen = true;
-  state.doorOpenAt = performance.now();
+  state.doorOpenAt = now;
   for (const enemy of state.enemies) {
     if (!enemy.alive || enemy.behavior !== "dash") continue;
     resetEnemyCombatState(enemy, state.doorOpenAt);
     enemy.passive = false;
   }
-  state.message = "ЦЕЛЬ УНИЧТОЖЕНА · ДВЕРЬ ОТКРЫТА";
+  state.message = "ОБЕ ЦЕЛИ ПОВЕРЖЕНЫ · ДВЕРЬ ОТКРЫТА";
   state.messageUntil = state.doorOpenAt + 1700;
   playSound("checkpoint");
   spawnDust(obstacles[0].x + obstacles[0].w / 2, GROUND - 20, 18, 1.5);
@@ -1389,6 +1798,7 @@ function createBossState(now) {
     hp: 120,
     maxHp: 120,
     startedAt: now,
+    pausedAt: null,
     nextBeatAt: now + 1200,
     beatIndex: 0,
     notes: [],
@@ -1402,6 +1812,7 @@ function createBossState(now) {
 }
 
 function startBossBattle(now = performance.now()) {
+  stopSoundtrack();
   state.mode = "boss";
   state.boss = createBossState(now);
   state.attacks = [];
@@ -1425,6 +1836,26 @@ function startBossBattle(now = performance.now()) {
   updateHud();
 }
 
+function syncBossTimeline(now) {
+  const boss = state.boss;
+  if (!boss || boss.defeated) return;
+  if (!state.running || document.hidden) {
+    boss.pausedAt ??= now;
+    return;
+  }
+  if (boss.pausedAt === null) return;
+
+  const delay = now - boss.pausedAt;
+  boss.pausedAt = null;
+  boss.startedAt += delay;
+  boss.nextBeatAt += delay;
+  for (const note of boss.notes) note.hitAt += delay;
+  for (const field of ["gradeUntil", "hitFlashUntil", "attackUntil"]) {
+    if (boss[field]) boss[field] += delay;
+  }
+  if (state.message) state.messageUntil += delay;
+}
+
 function updateBoss(dt, now) {
   const boss = state.boss;
   if (!boss || boss.defeated) return;
@@ -1433,6 +1864,7 @@ function updateBoss(dt, now) {
     if (patternStep < 5) {
       boss.notes.push({
         hitAt: boss.nextBeatAt,
+        beatIndex: boss.beatIndex,
         hit: false,
         missed: false,
       });
@@ -1451,12 +1883,13 @@ function updateBoss(dt, now) {
       damageBossPlayer(8, now);
     }
   }
-  boss.notes = boss.notes.filter((note) => now - note.hitAt < 420 && !note.hit);
+  boss.notes = boss.notes.filter((note) => now - note.hitAt < 420);
 }
 
 function bossHit(now = performance.now()) {
   const boss = state.boss;
-  if (!boss || boss.defeated) return;
+  if (!boss || boss.defeated || !state.running || document.hidden) return;
+  syncBossTimeline(now);
   let best = null;
   let bestDelta = Infinity;
   for (const note of boss.notes) {
@@ -1587,6 +2020,7 @@ function draw(now) {
 
 function drawBoss(now) {
   const boss = state.boss || createBossState(now);
+  now = boss.pausedAt ?? now;
   drawTowerArena();
 
   const bossCx = W - 200;
@@ -2605,11 +3039,15 @@ function random(min, max) {
 function frame(time) {
   const dt = clamp((time - state.lastTime) / 1000, 0, 0.033);
   state.lastTime = time;
-  if (state.openingAt !== null && time - state.openingAt >= OPENING_DURATION) {
-    finishPrologueStart(time);
-  } else {
-    update(dt, time);
+  syncBossTimeline(time);
+  if (!document.hidden) {
+    if (state.openingAt !== null && time - state.openingAt >= OPENING_DURATION) {
+      finishPrologueStart(time);
+    } else {
+      update(dt, time);
+    }
   }
+  updateSoundtrack(time);
   updateContextHint(time);
   draw(time);
   pressed.clear();
@@ -2624,8 +3062,11 @@ async function toggleFullscreen() {
 function pauseGame() {
   if (!state.running || ui.defeat.open || ui.victory.open) return;
   state.running = false;
+  const now = performance.now();
+  syncBossTimeline(now);
   clearInputState();
   ui.pause.showModal();
+  updateSoundtrack(now);
 }
 
 function resumeGame() {
@@ -2633,6 +3074,8 @@ function resumeGame() {
   ensureAudio();
   state.running = true;
   state.lastTime = performance.now();
+  syncBossTimeline(state.lastTime);
+  updateSoundtrack(state.lastTime);
 }
 
 document.getElementById("newGameButton").addEventListener("click", startNewGame);
@@ -2784,15 +3227,26 @@ document.querySelectorAll("button, canvas, #game-root, .hud").forEach((element) 
 
 for (const eventName of ["touchstart", "touchmove"]) {
   document.addEventListener(eventName, (event) => {
-    if (!ui.story.contains(event.target)) event.preventDefault();
+    if (!ui.story.contains(event.target) && !event.target.closest?.(".music-setting")) {
+      event.preventDefault();
+    }
   }, { passive: false });
 }
 
 window.addEventListener("blur", clearInputState);
 window.addEventListener("keydown", keyDown);
 window.addEventListener("keyup", keyUp);
+document.addEventListener("visibilitychange", () => {
+  state.lastTime = performance.now();
+  syncBossTimeline(state.lastTime);
+  if (document.hidden) {
+    clearInputState();
+    stopSoundtrack();
+  }
+});
 
 applyControlLayout();
+initializeMusicSetting();
 resetWorld(false);
 updateLevelSelect();
 drawStartWordmark();
