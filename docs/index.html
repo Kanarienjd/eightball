@@ -3,21 +3,79 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <title>Eight Ball: Combat Lab</title>
-    <link rel="stylesheet" href="./styles.css">
+    <title>Кибер-бобёр 2</title>
+    <link rel="stylesheet" href="./styles.css?v=cyber-beaver-2-20261201">
   </head>
   <body>
-    <main id="game-root" aria-label="Eight Ball: Combat Lab">
+    <main id="game-root" aria-label="Кибер-бобёр 2">
       <canvas id="game" width="960" height="540"></canvas>
     </main>
 
-    <section class="start-screen" id="startScreen">
+    <section class="start-screen" id="startScreen" aria-labelledby="gameTitle">
       <div class="start-content">
-        <p class="eyebrow">Первый боевой прототип</p>
-        <h1>Eight Ball:<br>Combat Lab</h1>
+        <h1 class="start-title" id="gameTitle">
+          <canvas id="startWordmark" width="80" height="14" aria-hidden="true"></canvas>
+          <span class="screen-reader-copy">Кибер-бобёр 2</span>
+        </h1>
+        <button class="start-button" id="newGameButton">Новая игра</button>
+      </div>
+    </section>
+
+    <section class="story-screen is-hidden" id="storyScreen" aria-label="Вступительная катсцена">
+      <div class="story-content">
+        <p class="eyebrow">Завязка</p>
+        <h2>Магическая луза</h2>
+        <div class="comic-strip">
+          <article>
+            <strong>1</strong>
+            <span>В ночной бильярдной бобёр в шляпе видит, как шар падает в лузу.</span>
+          </article>
+          <article>
+            <strong>2</strong>
+            <span>Луза вспыхивает, превращаясь в портал из киноплёнки.</span>
+          </article>
+          <article>
+            <strong>3</strong>
+            <span>Бобёр ныряет следом. За порталом его ждут боссы-шары из миров кино.</span>
+          </article>
+        </div>
         <div class="menu-actions">
-          <button class="primary" id="startButton">Начать</button>
-          <button class="icon-button" id="fullscreenButton" title="Полноэкранный режим" aria-label="Полноэкранный режим">⛶</button>
+          <button class="primary" id="storyContinueButton">Новая игра</button>
+          <button id="storyBackButton">Назад</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="level-select is-hidden" id="levelSelect" aria-label="Выбор уровней">
+      <div class="level-select-content">
+        <p class="eyebrow">Карта порталов</p>
+        <h2>Выбор уровней</h2>
+        <div class="level-grid">
+          <button class="level-card is-unlocked" id="prologueLevelButton">
+            <span class="level-kicker">Пролог</span>
+            <strong>Бильярдная</strong>
+            <small id="prologueStatus">Тренировка механик</small>
+          </button>
+          <button class="level-card" id="levelOneButton" disabled>
+            <span class="level-kicker">Уровень 1</span>
+            <strong>Жёлтый зал</strong>
+            <small id="levelOneStatus">Откроется после пролога</small>
+          </button>
+          <button class="level-card" disabled>
+            <span class="level-kicker">Уровень 2</span>
+            <strong>Серый город</strong>
+            <small>Закрыто</small>
+          </button>
+          <button class="level-card" disabled>
+            <span class="level-kicker">Уровень 3</span>
+            <strong>Красная пустыня</strong>
+            <small>Закрыто</small>
+          </button>
+          <button class="level-card final-card" disabled>
+            <span class="level-kicker">Финал</span>
+            <strong>Логово белого шара</strong>
+            <small>Закрыто</small>
+          </button>
         </div>
       </div>
     </section>
@@ -29,13 +87,18 @@
         <b id="healthText">100</b>
       </div>
       <div class="status">
-        <span id="checkpointText">Тренировочный зал</span>
+        <span id="checkpointText">Пролог: окраина города</span>
         <span id="ammoText">Плевки: 3</span>
       </div>
       <button class="icon-button" id="pauseButton" title="Пауза" aria-label="Пауза">Ⅱ</button>
       <button class="icon-button" id="controlsSettingsButton" title="Настроить управление" aria-label="Настроить управление">⚙</button>
       <button class="icon-button" id="gameFullscreenButton" title="Полноэкранный режим" aria-label="Полноэкранный режим">⛶</button>
     </div>
+
+    <aside class="game-hint" id="gameHint" role="status" hidden>
+      <strong id="gameHintTitle"></strong>
+      <span id="gameHintText"></span>
+    </aside>
 
     <div class="mobile-controls" id="mobileControls" aria-label="Сенсорное управление">
       <div class="movement-controls">
@@ -94,13 +157,14 @@
     </dialog>
 
     <dialog id="victoryDialog">
-      <h2>Тест пройден</h2>
-      <p>Босс повержен. Можно пройти прототип целиком ещё раз.</p>
+      <h2 id="victoryTitle">Пролог пройден</h2>
+      <p id="victoryText">Портал открыт. Следующий кино-уровень появился на карте.</p>
       <div class="dialog-actions">
-        <button class="primary" id="victoryRestartButton">Начать заново</button>
+        <button class="primary" id="victoryLevelSelectButton">Выбор уровней</button>
+        <button id="victoryRestartButton">Пройти пролог заново</button>
       </div>
     </dialog>
 
-    <script src="./game.js"></script>
+    <script src="./game.js?v=cyber-beaver-2-20261201"></script>
   </body>
 </html>

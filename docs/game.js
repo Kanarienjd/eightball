@@ -8,12 +8,16 @@ const WORLD_W = 5000;
 const GROUND = 470;
 const CEILING = 22;
 const SAVE_KEY = "eight-ball-prototype-v2";
+const CAMPAIGN_KEY = "eight-ball-campaign-progress-v1";
 const CONTROL_LAYOUT_KEY = "eight-ball-control-layout-v4";
 const PLAYER_SHOT_SPEED = 780;
 const PLAYER_SHOT_RANGE = 900;
 const ENEMY_SHOT_SPEED = 340;
 const ENEMY_SHOT_RANGE = 1500;
 const MOBILE_WORLD_Y = -92;
+const OPENING_ZOOM = 0.8;
+const OPENING_DURATION = 900;
+const HINT_DURATION = 3700;
 const DASH_ENEMY_RULES = {
   detectionRange: 900,
   triggerRange: 330,
@@ -21,7 +25,6 @@ const DASH_ENEMY_RULES = {
   windup: 360,
   dashDuration: 900,
   cooldown: 1550,
-  meleeRange: 58,
   meleeCooldown: 760,
   meleeDamage: 12,
 };
@@ -38,7 +41,12 @@ const BOSS_HIT_WINDOW = 170;
 
 const ui = {
   start: document.getElementById("startScreen"),
+  story: document.getElementById("storyScreen"),
+  levelSelect: document.getElementById("levelSelect"),
   hud: document.getElementById("hud"),
+  hint: document.getElementById("gameHint"),
+  hintTitle: document.getElementById("gameHintTitle"),
+  hintText: document.getElementById("gameHintText"),
   hpBar: document.getElementById("healthBar"),
   hpText: document.getElementById("healthText"),
   ammo: document.getElementById("ammoText"),
@@ -46,9 +54,13 @@ const ui = {
   pause: document.getElementById("pauseDialog"),
   defeat: document.getElementById("defeatDialog"),
   victory: document.getElementById("victoryDialog"),
+  prologueStatus: document.getElementById("prologueStatus"),
+  levelOneStatus: document.getElementById("levelOneStatus"),
+  levelOneButton: document.getElementById("levelOneButton"),
 };
 
 const mobileLandscapeQuery = window.matchMedia?.("(hover: none) and (pointer: coarse) and (orientation: landscape)");
+const reducedMotionQuery = window.matchMedia?.("(prefers-reduced-motion: reduce)");
 
 const keys = new Set();
 const pressed = new Set();
@@ -88,30 +100,32 @@ const lowCeilings = [
 ];
 
 const enemyPlan = [
-  { x: 700, y: GROUND - 52, kind: "rookie", hp: 2, passive: true, dropsHealth: true, behavior: "guard", arenaMin: 560, arenaMax: 900 },
-  { x: 1030, y: GROUND - 52, kind: "sprinter", hp: 2, behavior: "dash", arenaMin: 0, arenaMax: 1740 },
-  { x: 1318, y: 285 - 52, kind: "rookie", hp: 2, passive: true, dropsHealth: true, behavior: "guard", arenaMin: 1250, arenaMax: 1440 },
-  { x: 2795, y: 180 - 52, kind: "high", hp: 2, ranged: true, behavior: "crouchShooter", activationX: 1680, deactivationX: 2920, arenaMin: 2730, arenaMax: 2910 },
-  { x: 2960, y: GROUND - 52, kind: "shield", hp: 5, armored: true, behavior: "heavy", activationX: 2700, deactivationX: 3300, arenaMin: 2780, arenaMax: 3240 },
-  { x: 3695, y: 430 - 52, kind: "high", hp: 2, ranged: true, dropsHealth: true, behavior: "turret", gatekeeper: true, arenaMin: 3650, arenaMax: 3835 },
-  { x: 4100, y: GROUND - 52, kind: "sprinter", hp: 3, behavior: "dash", arenaMin: 2570, arenaMax: 4420 },
+  { centerX: 727, spawnBottom: GROUND, kind: "rookie", hp: 2, passive: true, dropsHealth: true, behavior: "guard", arenaMin: 560, arenaMax: 900 },
+  { centerX: 1057, spawnBottom: GROUND, kind: "sprinter", hp: 2, behavior: "dash", arenaMin: 0, arenaMax: 1740 },
+  { centerX: 1345, spawnBottom: 285, kind: "rookie", hp: 2, passive: true, dropsHealth: true, behavior: "guard", arenaMin: 1250, arenaMax: 1440 },
+  { centerX: 2822, spawnBottom: 180, kind: "high", hp: 2, ranged: true, behavior: "crouchShooter", activationX: 1680, deactivationX: 2920, arenaMin: 2730, arenaMax: 2910 },
+  { centerX: 2987, spawnBottom: GROUND, kind: "shield", hp: 5, armored: true, behavior: "heavy", activationX: 2700, deactivationX: 3300, arenaMin: 2780, arenaMax: 3240 },
+  { centerX: 3722, spawnBottom: 430, kind: "high", hp: 2, ranged: true, dropsHealth: true, behavior: "turret", gatekeeper: true, arenaMin: 3650, arenaMax: 3835 },
+  { centerX: 4127, spawnBottom: GROUND, kind: "sprinter", hp: 3, behavior: "dash", arenaMin: 2570, arenaMax: 4420 },
 ];
 
 const instructions = [
-  [180, "ДВИЖЕНИЕ", "A / D и W / ↑"],
-  [530, "ЯЗЫК", "быстрый удар: J"],
-  [1130, "ДВОЙНОЙ ПРЫЖОК", "нажми W / ↑ ещё раз в воздухе"],
-  [2100, "СТРЕЛЯЙ", "дальний выстрел: L"],
-  [3130, "ТЯЖЁЛЫЙ ВРАГ", "сломай защиту: в прыжке ↓ + J"],
-  [3460, "МЕТНИ ШЛЯПУ", "возвратная атака: K"],
-  [4350, "ПРИСЯДЬ", "держи S / ↓ и проползи под трубой"],
-  [4800, "ЧЕКПОИНТ", "подготовка к боссу"],
+  [120, "Движение и прыжок", "A / D и W или ← / → и ↑", "Стрелки слева, «Прыжок» справа"],
+  [445, "Удар языком", "Подойди к рыцарю и нажми J", "Подойди к рыцарю и нажми «Удар»"],
+  [900, "Двойной прыжок", "Нажми W / ↑ ещё раз в воздухе", "Нажми «Прыжок» ещё раз в воздухе"],
+  [2080, "Дальний выстрел", "Стреляй по щуке на L", "Стреляй по щуке кнопкой «Плевок»"],
+  [2490, "Тяжёлый враг", "Сломай защиту: в прыжке ↓ + J", "В прыжке нажми кнопку «Вниз»"],
+  [3290, "Метни шляпу", "Возвратный бросок: K", "Нажми кнопку «Шляпа»"],
+  [4180, "Присядь перед трубой", "Удерживай S / ↓ и двигайся вправо", "Удерживай «Присесть» и двигайся вправо"],
 ];
 
 const state = {
   running: false,
   lastTime: 0,
   cameraX: 0,
+  openingAt: null,
+  hintIndex: -1,
+  hintSince: 0,
   message: "",
   messageUntil: 0,
   particles: [],
@@ -129,28 +143,7 @@ const state = {
   boss: null,
   runCheckpoint: { checkpoint: "start", x: 120 },
   save: readSave(),
-};
-
-const player = {
-  x: 120,
-  y: GROUND - 66,
-  w: 64,
-  h: 66,
-  vx: 0,
-  vy: 0,
-  facing: 1,
-  grounded: false,
-  hp: 100,
-  ammo: 3,
-  invulnerableUntil: 0,
-  lockedUntil: 0,
-  slam: false,
-  crouching: false,
-  standingH: 66,
-  crouchingH: 46,
-  jumpsUsed: 0,
-  lastDownAt: -1000,
-  dropThroughUntil: 0,
+  campaign: readCampaignProgress(),
 };
 
 let audioContext = null;
@@ -257,6 +250,118 @@ function clearSave() {
   localStorage.removeItem(SAVE_KEY);
 }
 
+function readCampaignProgress() {
+  try {
+    return {
+      started: false,
+      prologueCompleted: false,
+      unlockedLevel: 0,
+      ...JSON.parse(localStorage.getItem(CAMPAIGN_KEY) || "{}"),
+    };
+  } catch {
+    return { started: false, prologueCompleted: false, unlockedLevel: 0 };
+  }
+}
+
+function writeCampaignProgress(progress) {
+  state.campaign = progress;
+  localStorage.setItem(CAMPAIGN_KEY, JSON.stringify(progress));
+  updateLevelSelect();
+}
+
+function completePrologue() {
+  writeCampaignProgress({
+    ...state.campaign,
+    prologueCompleted: true,
+    unlockedLevel: Math.max(state.campaign.unlockedLevel || 0, 1),
+  });
+}
+
+function updateLevelSelect() {
+  const prologueDone = !!state.campaign.prologueCompleted;
+  ui.prologueStatus.textContent = prologueDone
+    ? "Пройдено · можно перепройти"
+    : "Тренировка механик";
+  ui.levelOneButton.disabled = !prologueDone;
+  ui.levelOneButton.classList.toggle("is-unlocked", prologueDone);
+  ui.levelOneStatus.textContent = prologueDone
+    ? "Открыто · болванка следующего этапа"
+    : "Откроется после пролога";
+}
+
+function showStartScreen() {
+  state.running = false;
+  state.openingAt = null;
+  clearInputState();
+  updateLevelSelect();
+  ui.hud.hidden = true;
+  ui.story.classList.add("is-hidden");
+  ui.levelSelect.classList.add("is-hidden");
+  ui.start.classList.remove("is-launching");
+  ui.start.classList.remove("is-hidden");
+}
+
+function showLevelSelect() {
+  state.running = false;
+  clearInputState();
+  updateLevelSelect();
+  ui.hud.hidden = true;
+  ui.story.classList.add("is-hidden");
+  ui.start.classList.add("is-hidden");
+  ui.levelSelect.classList.remove("is-hidden");
+}
+
+function startNewGame() {
+  if (state.openingAt !== null) return;
+  writeCampaignProgress({
+    started: true,
+    prologueCompleted: false,
+    unlockedLevel: 0,
+  });
+  startPrologue(!ui.start.classList.contains("is-hidden") && !reducedMotionQuery?.matches);
+}
+
+function startCampaignPrologue() {
+  writeCampaignProgress({
+    ...state.campaign,
+    started: true,
+  });
+  startPrologue();
+}
+
+function startPrologue(animate = false) {
+  ensureAudio();
+  ui.story.classList.add("is-hidden");
+  ui.levelSelect.classList.add("is-hidden");
+  resetWorld(false);
+  if (animate) {
+    state.running = false;
+    state.openingAt = performance.now();
+    ui.start.classList.add("is-launching");
+  } else {
+    finishPrologueStart(performance.now());
+  }
+}
+
+function finishPrologueStart(now) {
+  state.openingAt = null;
+  ui.start.classList.add("is-hidden");
+  ui.start.classList.remove("is-launching");
+  ui.hud.hidden = false;
+  state.running = true;
+  state.lastTime = now;
+}
+
+function showComingSoonLevel() {
+  state.message = "УРОВЕНЬ ОТКРЫТ · БОЛВАНКА СЛЕДУЮЩЕГО ЭТАПА";
+  state.messageUntil = performance.now() + 2200;
+  ui.levelSelect.classList.add("is-hidden");
+  ui.hud.hidden = false;
+  resetWorld(false);
+  state.running = false;
+  draw(performance.now());
+}
+
 function controlId(button) {
   if (button.dataset.action === "slam") return "slam";
   if (button.dataset.code === "ArrowLeft") return "left";
@@ -359,6 +464,7 @@ function resetEnemyCombatState(enemy, now) {
   enemy.burstNextShotAt = 0;
   enemy.dashUntil = 0;
   enemy.warningUntil = 0;
+  enemy.attackUntil = 0;
 }
 
 function supportedPlatformAt(x, width, preferredY = Infinity) {
@@ -401,15 +507,13 @@ function stabilizeActors() {
   }
 }
 
-function createEnemy(plan, index) {
+function createEnemy(plan) {
+  const { w, h } = ENEMY_SPRITES[plan.kind];
   const enemy = {
     ...plan,
-    spawnX: plan.x,
-    spawnBottom: plan.y + 52,
-    homeX: plan.x,
-    x: plan.x,
-    w: 54,
-    h: 52,
+    x: plan.centerX - w / 2,
+    w,
+    h,
     maxHp: plan.hp,
     vx: 0,
     vy: 0,
@@ -423,13 +527,12 @@ function createEnemy(plan, index) {
     burstNextShotAt: 0,
     dashUntil: 0,
     warningUntil: 0,
+    attackUntil: 0,
     hitUntil: 0,
     hatHitUntil: 0,
     stompUntil: 0,
-    phase: index * 1.3,
   };
   placeOnPlatform(enemy, enemy.spawnBottom);
-  enemy.homeX = enemy.x;
   return enemy;
 }
 
@@ -445,6 +548,9 @@ function clearInputState() {
 function resetWorld(useCheckpoint = true) {
   clearInputState();
   const now = performance.now();
+  state.hintIndex = -1;
+  state.hintSince = 0;
+  ui.hint.hidden = true;
   const save = useCheckpoint
     ? state.runCheckpoint
     : { checkpoint: "start", x: 120 };
@@ -466,6 +572,8 @@ function resetWorld(useCheckpoint = true) {
   player.lastDownAt = -1000;
   player.invulnerableUntil = 0;
   player.lockedUntil = 0;
+  player.spitUntil = 0;
+  player.throwUntil = 0;
   placeOnPlatform(player, GROUND);
   state.respawnUntil = now + 120;
   state.save = save;
@@ -489,19 +597,12 @@ function resetWorld(useCheckpoint = true) {
   }
 }
 
-function startGame() {
-  ensureAudio();
-  ui.start.classList.add("is-hidden");
-  ui.hud.hidden = false;
-  state.running = true;
-}
-
 function updateHud() {
   ui.hpBar.style.width = `${player.hp}%`;
   ui.hpText.textContent = String(player.hp);
   ui.ammo.textContent = `Плевки: ${player.ammo}`;
   ui.checkpoint.textContent =
-    state.save.checkpoint === "boss" ? "Чекпоинт перед боссом" : "Тренировочный зал";
+    state.save.checkpoint === "boss" ? "Пролог: чекпоинт перед боссом" : "Пролог: окраина города";
 }
 
 function pressInput(code, repeat = false) {
@@ -530,12 +631,13 @@ function pressInput(code, repeat = false) {
     if (code === "KeyJ") bossHit();
     return;
   }
-  if (code === "KeyJ" && state.running) {
+  if (!state.running) return;
+  if (code === "KeyJ") {
     if (!player.grounded && downHeld()) startSlam();
     else tongueAttack();
   }
-  if (code === "KeyL" && state.running) spitAttack();
-  if (code === "KeyK" && state.running) throwHat();
+  if (code === "KeyL") spitAttack();
+  if (code === "KeyK") throwHat();
 }
 
 function releaseInput(code) {
@@ -575,13 +677,32 @@ function tongueAttack() {
   });
 }
 
+function beaverMouth(actor, direction) {
+  return { x: actor.x + actor.w / 2 + direction * 18, y: actor.y + (actor.crouching ? 38 : 46) };
+}
+
+function tongueStrike(actor, attack, blockAtDoor = true) {
+  const { direction, age, duration } = attack;
+  const { x, y } = beaverMouth(actor, direction);
+  let reach = 89 * clamp(Math.min(age / 65, (duration - age) / 55), 0, 1);
+  if (blockAtDoor && !state.doorOpen) {
+    for (const door of obstacles) {
+      if (y + 16 <= door.y || y - 12 >= door.y + door.h) continue;
+      const distance = direction > 0 ? door.x - x : x - (door.x + door.w);
+      if (distance >= 0) reach = Math.min(reach, distance);
+    }
+  }
+  return { x, y, direction, reach };
+}
+
 function spitAttack() {
   if (!attackReady() || player.ammo <= 0) return;
   playSound("spit");
   player.ammo -= 1;
-  player.lockedUntil = performance.now() + 190;
-  const originX = player.x + player.w / 2 + player.facing * 36;
-  const originY = player.y + (player.crouching ? 27 : 38);
+  const now = performance.now();
+  player.lockedUntil = now + 190;
+  player.spitUntil = now + 145;
+  const { x: originX, y: originY } = beaverMouth(player, player.facing);
   const target = findSpitTarget(originX, originY, player.facing);
   let velocityX = player.facing * PLAYER_SHOT_SPEED;
   let velocityY = 0;
@@ -613,7 +734,7 @@ function findSpitTarget(originX, originY, direction) {
     const targetY = enemy.y + enemy.h / 2;
     const dx = targetX - originX;
     const dy = targetY - originY;
-    if (Math.sign(dx) !== direction || Math.abs(dx) > 680 || Math.abs(dy) > 240) continue;
+    if (Math.sign(dx) !== direction || Math.abs(dx) > 680 || Math.abs(dy) > 256) continue;
     if (obstacles.some((obstacle) => lineIntersectsRect(originX, originY, targetX, targetY, obstacle))) continue;
     const score = Math.abs(dx) + Math.abs(dy) * 2.4;
     if (score < bestScore) {
@@ -655,8 +776,9 @@ function finishSlam() {
 function throwHat() {
   if (!attackReady() || state.hat) return;
   playSound("hat");
+  player.throwUntil = performance.now() + 180;
   const originX = player.x + player.w / 2 + player.facing * 28;
-  const originY = player.y + 12;
+  const originY = hatRestY();
   state.hat = {
     x: originX,
     y: originY,
@@ -666,6 +788,10 @@ function throwHat() {
     returning: false,
     age: 0,
   };
+}
+
+function hatRestY() {
+  return player.y + (player.crouching ? 10 : 18);
 }
 
 function update(dt, now) {
@@ -690,7 +816,34 @@ function update(dt, now) {
   if (state.runCheckpoint.checkpoint === "boss" && player.x >= BOSS_TRIGGER_X) {
     startBossBattle(now);
   }
-  state.cameraX += (clamp(player.x - W * 0.36, 0, WORLD_W - W) - state.cameraX) * Math.min(1, dt * 7);
+  const targetX = clamp(player.x - W * 0.36, 0, WORLD_W - W);
+  state.cameraX += (targetX - state.cameraX) * (1 - Math.exp(-dt * 7));
+}
+
+function updateContextHint(now) {
+  if (!state.running || state.mode !== "level") {
+    ui.hint.hidden = true;
+    return;
+  }
+  let index = state.hintIndex;
+  while (instructions[index + 1]?.[0] <= player.x) index += 1;
+  if (index !== state.hintIndex) {
+    state.hintIndex = index;
+    state.hintSince = now;
+  }
+  const elapsed = now - state.hintSince;
+  if (index < 0 || elapsed >= HINT_DURATION || (state.message && now < state.messageUntil)) {
+    ui.hint.hidden = true;
+    return;
+  }
+  const [, title, keysText, touchText] = instructions[index];
+  const text = mobileLandscapeQuery?.matches ? touchText : keysText;
+  if (ui.hintTitle.textContent !== title) ui.hintTitle.textContent = title;
+  if (ui.hintText.textContent !== text) ui.hintText.textContent = text;
+  ui.hint.hidden = false;
+  ui.hint.style.opacity = reducedMotionQuery?.matches
+    ? 1
+    : Math.min(1, (elapsed + 20) / 160, (HINT_DURATION - elapsed) / 350);
 }
 
 function updatePlayer(dt, now) {
@@ -821,7 +974,7 @@ function moveBody(body, dt) {
 
 function fireEnemyShot(enemy, now) {
   const originX = enemy.x + enemy.w / 2;
-  const originY = enemy.y + enemy.h / 2;
+  const originY = enemy.y + 22;
   const targetX = player.x + player.w / 2;
   const targetY = enemy.behavior === "crouchShooter"
     ? 350
@@ -837,6 +990,7 @@ function fireEnemyShot(enemy, now) {
     maxDistance: ENEMY_SHOT_RANGE,
   });
   enemy.warningUntil = now + 90;
+  enemy.attackUntil = now + 95;
   playSound("enemyShot");
 }
 
@@ -850,7 +1004,8 @@ function updateEnemyBurst(enemy, now) {
 function updateEnemies(dt, now) {
   for (const enemy of state.enemies) {
     if (!enemy.alive) continue;
-    const distance = player.x - enemy.x;
+    const distance = player.x + player.w / 2 - (enemy.x + enemy.w / 2);
+    const meleeRange = (player.w + enemy.w) / 2 + 4;
     const verticalDistance = Math.abs(
       player.y + player.h / 2 - (enemy.y + enemy.h / 2)
     );
@@ -872,6 +1027,7 @@ function updateEnemies(dt, now) {
     updateEnemyBurst(enemy, now);
     if (enemy.pendingMeleeAt && now >= enemy.pendingMeleeAt) {
       enemy.pendingMeleeAt = 0;
+      enemy.attackUntil = now + 180;
       const currentDistance = Math.abs(player.x - enemy.x);
       const currentVerticalDistance = Math.abs(
         player.y + player.h / 2 - (enemy.y + enemy.h / 2)
@@ -880,6 +1036,7 @@ function updateEnemies(dt, now) {
     }
     if (enemy.pendingAreaAt && now >= enemy.pendingAreaAt) {
       enemy.pendingAreaAt = 0;
+      enemy.attackUntil = now + 200;
       state.enemyAreas.push({
         x: enemy.x + enemy.w / 2,
         y: GROUND - 4,
@@ -935,10 +1092,11 @@ function updateEnemies(dt, now) {
         enemy.vx = Math.sign(distance) * 430;
       } else {
         const speed = enemy.behavior === "dash" ? DASH_ENEMY_RULES.walkSpeed : 88;
-        enemy.vx = Math.abs(distance) > 58 ? Math.sign(distance) * speed : 0;
+        enemy.vx = Math.abs(distance) > meleeRange ? Math.sign(distance) * speed : 0;
       }
-      if (sameLane && Math.abs(distance) <= DASH_ENEMY_RULES.meleeRange && now >= enemy.nextAttack) {
+      if (sameLane && Math.abs(distance) <= meleeRange && now >= enemy.nextAttack) {
         enemy.nextAttack = now + (enemy.behavior === "dash" ? DASH_ENEMY_RULES.meleeCooldown : 1120);
+        enemy.attackUntil = now + 180;
         damagePlayer(enemy.behavior === "dash" ? DASH_ENEMY_RULES.meleeDamage : 12, now);
       }
     } else {
@@ -971,12 +1129,11 @@ function updateAttacks(dt) {
   for (const attack of state.attacks) {
     attack.age += dt * 1000;
     if (attack.kind === "tongue") {
-      const mouthX = player.x + player.w / 2 + attack.direction * 7;
-      const mouthY = player.y + (player.crouching ? 27 : 48);
-      const reach = 100 * Math.min(1, attack.age / 65, (attack.duration - attack.age) / 55);
+      const { x, y, reach } = tongueStrike(player, attack);
+      if (reach <= 0) continue;
       const box = {
-        x: attack.direction > 0 ? mouthX : mouthX - reach,
-        y: mouthY - 12,
+        x: attack.direction > 0 ? x : x - reach,
+        y: y - 12,
         w: reach,
         h: 28,
       };
@@ -1124,7 +1281,7 @@ function updateHat(dt) {
 
   if (hat.returning) {
     const targetX = player.x + player.w / 2;
-    const targetY = player.y + 12;
+    const targetY = hatRestY();
     const length = Math.hypot(targetX - hat.x, targetY - hat.y) || 1;
     hat.vx = ((targetX - hat.x) / length) * 630;
     hat.vy = ((targetY - hat.y) / length) * 630;
@@ -1141,7 +1298,7 @@ function updateHat(dt) {
     }
   }
 
-  if (hat.returning && Math.hypot(hat.x - (player.x + player.w / 2), hat.y - player.y) < 36) {
+  if (hat.returning && Math.hypot(hat.x - (player.x + player.w / 2), hat.y - hatRestY()) < 36) {
     state.hat = null;
   }
 }
@@ -1345,7 +1502,8 @@ function winBoss(now) {
   boss.defeated = true;
   boss.lastGrade = "БOСС ПОВЕРЖЕН";
   boss.gradeUntil = now + 2400;
-  state.message = "ПОБЕДА · ПЕРВЫЙ ПРОТОТИП ПРОЙДЕН";
+  completePrologue();
+  state.message = "ПРОЛОГ ПРОЙДЕН · ПОРТАЛ ОТКРЫТ";
   state.messageUntil = now + 2400;
   state.running = false;
   playSound("checkpoint");
@@ -1379,29 +1537,43 @@ function updateParticles(dt) {
 
 function draw(now) {
   ctx.clearRect(0, 0, W, H);
-  if (state.mode === "boss") {
+  const onTitle = !ui.start.classList.contains("is-hidden");
+  if (!onTitle && state.mode === "boss") {
     drawBoss(now);
     return;
   }
-  ctx.save();
   const worldY = mobileLandscapeQuery?.matches ? MOBILE_WORLD_Y : 0;
-  ctx.translate(-Math.round(state.cameraX), worldY);
-  drawBackground();
-  drawPlatforms();
+  const progress = onTitle
+    ? (state.openingAt === null ? 0 : clamp((now - state.openingAt) / OPENING_DURATION, 0, 1))
+    : 1;
+  const zoomProgress = progress * progress * (3 - 2 * progress);
+  const zoom = OPENING_ZOOM + (1 - OPENING_ZOOM) * zoomProgress;
+  const viewY = 42 + (worldY - 42) * zoomProgress;
+  if (viewY > 0) sceneryRect(ctx, "#302d4d", 0, 0, W, viewY + 1);
+
+  ctx.save();
+  ctx.translate(0, viewY);
+  ctx.scale(zoom, zoom);
+  ctx.translate(-state.cameraX, 0);
+  drawBackground(state.cameraX, W / zoom);
+  drawPlatforms(state.cameraX, W / zoom);
   drawObstacles();
   drawLowCeilings();
-  drawInstructions();
   drawParticles();
   drawPickups();
   drawProjectiles();
   drawEnemyAreas();
-  drawEnemies(now);
+  if (zoomProgress > 0) {
+    ctx.globalAlpha = zoomProgress;
+    drawEnemies(now);
+    ctx.globalAlpha = 1;
+  }
   drawPlayer(now);
   drawAttacks();
   drawHat(now);
   ctx.restore();
 
-  if (state.message && now < state.messageUntil) {
+  if (!onTitle && state.message && now < state.messageUntil) {
     ctx.fillStyle = "rgba(10,10,12,.9)";
     ctx.fillRect(W / 2 - 260, 92, 520, 44);
     ctx.strokeStyle = "#d9ad42";
@@ -1415,29 +1587,7 @@ function draw(now) {
 
 function drawBoss(now) {
   const boss = state.boss || createBossState(now);
-  ctx.fillStyle = "#070709";
-  ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = "#d2a927";
-  ctx.fillRect(0, 170, W, 210);
-  ctx.strokeStyle = "rgba(89,68,14,.75)";
-  ctx.lineWidth = 2;
-  for (let x = 0; x < W; x += 80) {
-    ctx.beginPath();
-    ctx.moveTo(x, 170);
-    ctx.lineTo(x, 380);
-    ctx.stroke();
-  }
-  for (let y = 170; y <= 380; y += 52) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(W, y);
-    ctx.stroke();
-  }
-
-  ctx.fillStyle = "#111113";
-  ctx.fillRect(0, 380, W, 86);
-  ctx.fillStyle = "#d9ad42";
-  ctx.fillRect(0, 380, W, 4);
+  drawTowerArena();
 
   const bossCx = W - 200;
   const bossCy = 306 + Math.sin(now / 180) * 4;
@@ -1477,7 +1627,7 @@ function drawBoss(now) {
   ctx.fillStyle = "#f4ecd5";
   ctx.font = "bold 17px monospace";
   ctx.textAlign = "center";
-  ctx.fillText("БОСС: САД ЗИМНЕЙ МАМБЫ", W / 2, 89);
+  ctx.fillText("БОСС: БАШНЯ ЗИМНЕЙ МАМБЫ", W / 2, 89);
 
   const lineX = 250;
   const laneY = 450;
@@ -1532,245 +1682,789 @@ function drawBoss(now) {
 }
 
 function drawPlayerAvatar(centerX, centerY, now) {
-  ctx.save();
-  const bob = Math.sin(now / 160) * 3;
-  ctx.translate(centerX, centerY + bob);
-  ctx.fillStyle = "#08090a";
-  ctx.beginPath();
-  ctx.arc(0, 0, 31, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = "#343434";
-  ctx.lineWidth = 3;
-  ctx.stroke();
-  ctx.fillStyle = "#f1e6c5";
-  ctx.beginPath();
-  ctx.arc(14, -8, 12, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#08090a";
-  ctx.font = "bold 15px monospace";
-  ctx.textAlign = "center";
-  ctx.fillText("8", 14, -3);
-  ctx.fillStyle = "#050506";
-  ctx.fillRect(3, 7, 20, 11);
-  ctx.fillStyle = "#d83c3e";
-  ctx.fillRect(8, 13, 14, 7);
-  ctx.fillStyle = "#171719";
-  ctx.fillRect(-31, -30, 62, 8);
-  ctx.fillRect(-20, -39, 39, 12);
-  ctx.strokeStyle = "#cbbd92";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(-31, -30, 62, 8);
-  ctx.restore();
-}
-
-function drawBackground() {
-  const backgroundBottom = H + Math.abs(MOBILE_WORLD_Y) + 120;
-  ctx.fillStyle = "#09090b";
-  ctx.fillRect(state.cameraX, 0, W, H);
-  ctx.fillStyle = "#d2a927";
-  ctx.fillRect(0, 0, WORLD_W, backgroundBottom);
-  ctx.strokeStyle = "rgba(89,68,14,.75)";
-  ctx.lineWidth = 2;
-  for (let x = 0; x < WORLD_W; x += 96) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, backgroundBottom);
-    ctx.stroke();
-  }
-  for (let y = 0; y <= backgroundBottom; y += 65) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(WORLD_W, y);
-    ctx.stroke();
-  }
-  ctx.fillStyle = "rgba(12,12,14,.44)";
-  for (let x = 340; x < WORLD_W; x += 420) {
-    ctx.fillRect(x, 315, 28, 155);
-    ctx.fillRect(x - 28, 350, 84, 18);
+  const { w, h } = BEAVER_STANDING;
+  const actor = { x: centerX - w / 2, y: centerY + 54 - h, w, facing: 1 };
+  const hit = now < state.boss?.hitFlashUntil;
+  drawBeaver(actor, hit ? "throw" : "idle", hit, true);
+  if (hit) {
+    const { x, y } = beaverMouth(actor, actor.facing);
+    drawTongue({ x, y, reach: (state.boss.hitFlashUntil - now) * 0.38, direction: 1 });
   }
 }
 
-function drawPlatforms() {
-  for (const platform of platforms) {
-    ctx.fillStyle = "#141416";
-    ctx.fillRect(platform.x, platform.y, platform.w, platform.h);
-    ctx.fillStyle = "#c4b37e";
-    ctx.fillRect(platform.x, platform.y, platform.w, 3);
+const SCENERY_PIXEL = 4;
+const SCENERY_HEIGHT = Math.ceil((H + Math.abs(MOBILE_WORLD_Y)) / SCENERY_PIXEL);
+let duskLayers;
+let towerSky;
+
+function sceneryRect(paint, ink, x, y, w, h) {
+  paint.fillStyle = ink;
+  paint.fillRect(x, y, w, h);
+}
+
+function sceneryLayer(parallax, render) {
+  const tile = document.createElement("canvas");
+  const width = Math.max(W / OPENING_ZOOM, W + (WORLD_W - W) * parallax);
+  tile.width = Math.ceil(width / SCENERY_PIXEL) + 1;
+  tile.height = SCENERY_HEIGHT;
+  render(tile.getContext("2d"), tile.width);
+  return { tile, parallax };
+}
+
+function sceneryRandom(seed) {
+  return () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+}
+
+function paintDuskSky(paint, width, sun = { x: 173, y: 77, radius: 15 }) {
+  const bands = [
+    [0, "#302d4d"], [14, "#403553"], [25, "#59415b"], [37, "#765065"],
+    [48, "#9a5d69"], [58, "#be706d"], [68, "#de886e"], [77, "#eaa079"],
+    [88, "#f1b387"], [106, "#d59881"], [123, "#a77778"], [139, "#7b6575"],
+  ];
+  bands.forEach(([y, ink], i) => {
+    const bottom = bands[i + 1]?.[0] ?? SCENERY_HEIGHT;
+    sceneryRect(paint, ink, 0, y, width, bottom - y);
+    if (!i) return;
+    paint.fillStyle = bands[i - 1][1];
+    for (let x = (i % 2) * 2; x < width; x += 4) {
+      paint.fillRect(x, y, 1, 1);
+      if (x % 8 < 4) paint.fillRect(x + 2, y + 1, 1, 1);
+    }
+  });
+
+  for (let dy = 1 - sun.radius; dy < sun.radius; dy += 1) {
+    const dx = Math.floor(Math.sqrt(sun.radius ** 2 - dy ** 2));
+    sceneryRect(paint, dy < 6 ? "#ffdb9d" : "#f6ba83", sun.x - dx, sun.y + dy, dx * 2 + 1, 1);
   }
-  ctx.fillStyle = "#d9ad42";
-  ctx.fillRect(4850, 390, 8, 80);
-  ctx.fillRect(4850, 390, 70, 8);
+  for (const [x, y, w, ink] of [
+    [12, 42, 63, "#855b6a"], [104, 31, 83, "#694a60"], [174, 53, 56, "#b37375"],
+    [30, 66, 105, "#d88780"], [151, 77, 42, "#e99c7e"], [203, 70, 38, "#efaa85"],
+  ]) {
+    sceneryRect(paint, ink, x + 7, y, w - 12, 1);
+    sceneryRect(paint, ink, x, y + 1, w, 2);
+    sceneryRect(paint, ink, x + 19, y + 3, w - 26, 1);
+  }
+  for (const [x, y] of [[22, 16], [78, 19], [126, 11], [162, 20], [211, 13]]) {
+    sceneryRect(paint, "#bd8b8b", x, y, 1, 1);
+  }
+}
+
+function paintSkyline(paint, width, near) {
+  const next = sceneryRandom(near ? 942 : 55);
+  const base = near ? 116 : 108;
+  const wall = near ? "#565663" : "#906d79";
+  const lightWall = near ? "#68616d" : "#a98288";
+  const shade = near ? "#484b5d" : "#816473";
+  for (let x = -6; x < width;) {
+    const w = 7 + Math.floor(next() * 20);
+    const h = (near ? 15 : 11) + Math.floor(next() * (near ? 29 : 27));
+    const top = base - h;
+    const litSide = Math.max(2, Math.floor(w * 0.27));
+    sceneryRect(paint, wall, x, top, w, h);
+    sceneryRect(paint, lightWall, x, top, litSide, h);
+    sceneryRect(paint, shade, x + w - 2, top + 1, 2, h - 1);
+    sceneryRect(paint, lightWall, x, top, w, 1);
+    if (w >= 14) {
+      sceneryRect(paint, wall, x + 3, top - 4, w - 7, 4);
+      if (next() > 0.55) sceneryRect(paint, shade, x + 7, top - 9, 1, 5);
+    }
+    for (let y = top + 5; y < base - 4; y += 5) {
+      for (let wx = x + 3; wx < x + w - 2; wx += 4) {
+        const window = next();
+        if (window < 0.43) continue;
+        const ink = window > 0.82 ? (near ? "#c79074" : "#d99b82") : shade;
+        sceneryRect(paint, ink, wx, y, near ? 2 : 1, 2);
+      }
+    }
+    x += w + 3 + Math.floor(next() * 7);
+  }
+}
+
+function paintParkTree(paint, x, base, scale, far) {
+  const palette = far
+    ? ["#5b635e", "#6a7266", "#7b7f6d", "#55555c", "#747266"]
+    : ["#3c514c", "#4b6153", "#5f745d", "#3d3b43", "#67534f"];
+  const block = (color, dx, dy, w, h) => sceneryRect(paint, color,
+    x + Math.round(dx * scale), base + Math.round(dy * scale),
+    Math.ceil(w * scale), Math.ceil(h * scale));
+  block(palette[3], -2, -40, 4, 40);
+  block(palette[4], -2, -33, 1, 31);
+  block(palette[3], -6, -33, 5, 3);
+  block(palette[3], -10, -37, 5, 4);
+  block(palette[3], 2, -28, 4, 3);
+  block(palette[3], 5, -31, 4, 4);
+  for (const [dx, dy, w, h] of [[-13, -48, 23, 12], [0, -49, 19, 9], [-22, -43, 16, 10], [-4, -43, 20, 12]]) {
+    block(palette[0], dx + 2, dy, w - 5, h);
+    block(palette[0], dx, dy + 3, w, h - 5);
+    block(palette[1], dx + 1, dy + 2, w - 6, Math.floor(h * 0.5));
+    block(palette[2], dx + 4, dy + 1, w - 10, 2);
+    block(palette[1], dx + 7, dy + h - 3, 5, 1);
+  }
+  block(palette[3], -5, -2, 10, 2);
+}
+
+function paintPark(paint, far) {
+  const trees = far
+    ? [[2, .8], [32, .9], [54, .62], [70, .83], [105, .9], [133, .63], [156, .72], [177, 1.05],
+      [206, .68], [232, .8], [262, .72], [286, .89], [313, .58], [347, .7], [375, .53], [412, .62]]
+    : [[8, 1.67], [46, 1.01], [108, 1.49], [157, 1.16], [218, 1.5], [263, .97], [329, 1.23], [392, .73]];
+  for (const [x, scale] of trees) paintParkTree(paint, x, far ? 114 : 118, scale, far);
+  for (let x = 0; x < (far ? 418 : 412); x += 11) {
+    const y = 116 - (x % 5);
+    sceneryRect(paint, far ? "#60695d" : "#485951", x, y, 12, 118 - y);
+    sceneryRect(paint, far ? "#6d7362" : "#576754", x + 3, y - 2, 5, 2);
+  }
+}
+
+function drawDuskLayers(viewX, showPark, paint = ctx, sky) {
+  if (!duskLayers) {
+    duskLayers = [
+      sceneryLayer(0, (layer, width) => paintDuskSky(layer, width, { x: 218, y: 38, radius: 17 })),
+      sceneryLayer(0.20, (paint, width) => paintSkyline(paint, width, false)),
+      sceneryLayer(0.34, (paint, width) => paintSkyline(paint, width, true)),
+      sceneryLayer(0.49, (paint) => paintPark(paint, true)),
+      sceneryLayer(0.72, (paint) => paintPark(paint, false)),
+    ];
+  }
+  const count = showPark ? duskLayers.length : 3;
+  for (let i = 0; i < count; i += 1) {
+    const { tile, parallax } = (i === 0 && sky) || duskLayers[i];
+    const scroll = viewX * parallax;
+    paint.drawImage(tile, viewX - scroll, 0, tile.width * SCENERY_PIXEL, tile.height * SCENERY_PIXEL);
+  }
+}
+
+function drawStartWordmark() {
+  const wordmark = document.getElementById("startWordmark");
+  const glyphs = {
+    "К": ["##..##", "##.##.", "####..", "###...", "####..", "##.##.", "##..##"],
+    "И": ["##..##", "##..##", "##.###", "######", "###.##", "##..##", "##..##"],
+    "Б": ["######", "##....", "##....", "#####.", "##..##", "##..##", "#####."],
+    "Е": ["######", "##....", "##....", "#####.", "##....", "##....", "######"],
+    "Р": ["#####.", "##..##", "##..##", "#####.", "##....", "##....", "##...."],
+    "О": [".####.", "##..##", "##..##", "##..##", "##..##", "##..##", ".####."],
+    "2": [".####.", "##..##", "....##", "..###.", ".##...", "##....", "######"],
+    "-": ["....", "....", "....", "####", "....", "....", "...."],
+    " ": ["...", "...", "...", "...", "...", "...", "..."],
+  };
+  const pixels = [];
+  let x = 2;
+  for (const letter of "КИБЕР-БОБЁР 2") {
+    const rows = glyphs[letter === "Ё" ? "Е" : letter];
+    const ink = letter === "2" ? "#ffc982" : "#f9e3b4";
+    if (letter === "Ё") pixels.push([x + 1, 1, ink, true], [x + 4, 1, ink, true]);
+    rows.forEach((row, i) => {
+      for (let dx = 0; dx < row.length; dx += 1) {
+        if (row[dx] === "#") pixels.push([x + dx, i + 4, ink, !i || rows[i - 1][dx] !== "#"]);
+      }
+    });
+    x += rows[0].length + 1;
+  }
+  wordmark.width = x + 1;
+  const paint = wordmark.getContext("2d");
+  for (const [px, py] of pixels) sceneryRect(paint, "#16182a", px, py + 1, 2, 3);
+  for (const [px, py] of pixels) sceneryRect(paint, "#31283a", px - 1, py - 1, 3, 3);
+  for (const [px, py, ink, highlight] of pixels) {
+    sceneryRect(paint, highlight ? "#fff2cc" : ink, px, py, 1, 1);
+  }
+}
+
+function drawCityApproach(viewX, viewWidth) {
+  const pitStart = platforms[0].x + platforms[0].w;
+  const pitEnd = platforms[1].x;
+  sceneryRect(ctx, "#a57278", pitStart, GROUND + 24, pitEnd - pitStart, 152);
+  sceneryRect(ctx, "#936b77", pitStart, GROUND + 44, pitEnd - pitStart, 132);
+  for (let x = pitStart + 12; x < pitEnd - 48; x += 52) {
+    const y = GROUND + 44 + (x % 4) * 8 + Math.floor(x % 7) * 8;
+    sceneryRect(ctx, "#c78a79", x, y, 36, 4);
+    sceneryRect(ctx, "#b7827a", x + 12, y + 8, 32, 4);
+  }
+  if (viewX + viewWidth < pitEnd) return;
+
+  sceneryRect(ctx, "#60636c", pitEnd, 391, WORLD_W - pitEnd, GROUND - 391);
+  sceneryRect(ctx, "#85817d", pitEnd, 388, WORLD_W - pitEnd, 5);
+  for (let x = pitEnd; x < WORLD_W; x += 88) {
+    if (x + 88 < viewX || x > viewX + viewWidth) continue;
+    sceneryRect(ctx, "#545967", x, 415, 44, 4);
+    sceneryRect(ctx, "#72737b", x + 40, 440, 44, 4);
+    sceneryRect(ctx, "#545967", x + 40, 419, 4, 21);
+  }
+  for (const x of [2618, 3198, 3886, 4262]) {
+    sceneryRect(ctx, "#46505b", x, 319, 5, GROUND - 319);
+    sceneryRect(ctx, "#3c4654", x - 8, 316, 44, 6);
+    sceneryRect(ctx, "#e7ae75", x + 19, 322, 17, 4);
+    sceneryRect(ctx, "#a17c70", x + 22, 326, 11, 4);
+  }
+}
+
+function drawTowerExterior() {
+  const foundation = lowCeilings[0];
+  const entrance = foundation.x;
+  const passageTop = foundation.y + foundation.h;
+
+  // The full facade is scenery; only the foundation and existing door are solid.
+  sceneryRect(ctx, "#5c5264", entrance + 104, 84, 450, GROUND - 84);
+  sceneryRect(ctx, "#45495b", entrance + 144, 44, 350, GROUND - 44);
+  sceneryRect(ctx, "#414555", entrance + 208, 16, 225, 28);
+  sceneryRect(ctx, "#6a6471", entrance + 144, 44, 350, 8);
+  sceneryRect(ctx, "#403e50", entrance + 272, 0, 5, 22);
+  for (let x = entrance + 168; x < WORLD_W; x += 56) {
+    for (let y = 72; y < 360; y += 52) {
+      const lit = (x + y) % 5 !== 0;
+      sceneryRect(ctx, "#333847", x, y, 33, 34);
+      sceneryRect(ctx, lit ? "#b78275" : "#51556a", x + 5, y + 5, 23, 23);
+      sceneryRect(ctx, lit ? "#e1a77a" : "#6b6d84", x + 5, y + 5, 23, 4);
+      sceneryRect(ctx, "#424255", x + 16, y + 5, 3, 23);
+    }
+  }
+
+  sceneryRect(ctx, "#252932", entrance, passageTop, foundation.w, GROUND - passageTop);
+  sceneryRect(ctx, "#4e515c", entrance, passageTop + 43, foundation.w, 7);
+  sceneryRect(ctx, "#333742", entrance + foundation.w, 360, WORLD_W - entrance - foundation.w, GROUND - 360);
+  sceneryRect(ctx, "#766675", entrance + foundation.w, 360, WORLD_W - entrance - foundation.w, 7);
+  sceneryRect(ctx, "#ba885d", 4850, 390, 70, 8);
+  sceneryRect(ctx, "#ba885d", 4850, 390, 8, 80);
+  sceneryRect(ctx, "#ba885d", 4912, 390, 8, 80);
+  sceneryRect(ctx, "#262d38", 4858, 398, 54, 72);
+  sceneryRect(ctx, "#efbb80", 4865, 405, 40, 4);
+  sceneryRect(ctx, "#766d7b", 4880, 412, 4, 56);
+}
+
+function drawBackground(viewX, viewWidth) {
+  drawDuskLayers(viewX, true);
+  drawCityApproach(viewX, viewWidth);
+  if (viewX + viewWidth >= lowCeilings[0].x) drawTowerExterior();
+}
+
+function drawPlatforms(left, viewWidth) {
+  const right = left + viewWidth;
+  for (const { x, y, w, h } of platforms) {
+    if (x + w <= left || x >= right) continue;
+    const ground = y === GROUND;
+    const park = x < platforms[0].w;
+    const edge = ground ? (park ? "#a5b382" : "#a8a4a0") : "#f4c38b";
+    const body = ground ? (park ? "#343d3a" : "#343744") : "#353748";
+    const depth = ground ? H + Math.abs(MOBILE_WORLD_Y) - y : h;
+    sceneryRect(ctx, body, x, y, w, depth);
+    sceneryRect(ctx, edge, x, y, w, 4);
+    sceneryRect(ctx, ground && park ? "#6c7d60" : "#6c6570", x, y + 4, w, 4);
+    const cell = ground ? 52 : 24;
+    for (let px = x + Math.max(0, Math.floor((left - x) / cell)) * cell; px < Math.min(x + w, right); px += cell) {
+      const segment = Math.min(cell, x + w - px);
+      if (ground) {
+        sceneryRect(ctx, park ? "#44534a" : "#484a56", px, y + 20, segment, 4);
+        sceneryRect(ctx, park ? "#2b3735" : "#292f3c", px, y + 42, segment, 4);
+        if (segment > 12) sceneryRect(ctx, park ? "#566451" : "#5c5865", px + 8, y + 8, 4, 6);
+      } else if (segment >= 8) {
+        sceneryRect(ctx, "#77747b", px + 4, y + 9, 4, 4);
+      }
+    }
+  }
 }
 
 function drawObstacles() {
-  for (const obstacle of obstacles) {
+  for (const { x, y, w, h } of obstacles) {
     const openProgress = state.doorOpen
       ? Math.min(1, (performance.now() - state.doorOpenAt) / 450)
       : 0;
-    const visibleHeight = obstacle.h * (1 - openProgress);
-    if (visibleHeight <= 1) continue;
-    ctx.fillStyle = "#28231b";
-    ctx.fillRect(obstacle.x, obstacle.y, obstacle.w, visibleHeight);
-    ctx.fillStyle = "#5d4b28";
-    ctx.fillRect(obstacle.x + 5, obstacle.y, 5, visibleHeight);
-    ctx.strokeStyle = "#c4b37e";
-    ctx.lineWidth = 3;
-    ctx.strokeRect(obstacle.x, obstacle.y, obstacle.w, visibleHeight);
+    const height = Math.round(h * (1 - openProgress));
+    if (height <= 1) continue;
+    sceneryRect(ctx, "#333b4b", x, y, w, height);
+    sceneryRect(ctx, "#87919c", x, y, 4, height);
+    sceneryRect(ctx, "#252b38", x + w - 5, y, 5, height);
+    for (let row = y + 8; row + 4 < y + height; row += 20) {
+      sceneryRect(ctx, "#626b7a", x + 6, row, w - 12, 4);
+    }
+    if (height > 18) {
+      sceneryRect(ctx, "#d39a67", x + 5, y + height - 12, w - 10, 8);
+      for (let bolt = x + 8; bolt + 4 < x + w - 5; bolt += 10) {
+        sceneryRect(ctx, "#514853", bolt, y + height - 12, 4, 8);
+      }
+    }
   }
 }
 
 function drawLowCeilings() {
-  for (const ceiling of lowCeilings) {
-    ctx.fillStyle = "#202125";
-    ctx.fillRect(ceiling.x, ceiling.y, ceiling.w, ceiling.h);
-    ctx.fillStyle = "#5d6068";
-    ctx.fillRect(ceiling.x, ceiling.y, ceiling.w, 5);
-    ctx.fillStyle = "#111216";
-    ctx.fillRect(ceiling.x, ceiling.y + ceiling.h - 5, ceiling.w, 5);
-    ctx.strokeStyle = "#c4b37e";
-    ctx.lineWidth = 3;
-    ctx.strokeRect(ceiling.x, ceiling.y, ceiling.w, ceiling.h);
-    for (let x = ceiling.x + 32; x < ceiling.x + ceiling.w; x += 52) {
-      ctx.fillStyle = "#85816f";
-      ctx.fillRect(x, ceiling.y + 6, 5, ceiling.h - 12);
+  for (const { x, y, w, h } of lowCeilings) {
+    const lip = y + h;
+    sceneryRect(ctx, "#3b3e4e", x, y, w, h - 42);
+    sceneryRect(ctx, "#74717d", x, y, 6, h - 42);
+    sceneryRect(ctx, "#303341", x + w - 8, y, 8, h - 42);
+    for (let row = y + 16; row < lip - 52; row += 28) {
+      sceneryRect(ctx, "#484a59", x + 6, row, w - 14, 4);
+      for (let brick = x + 16 + (row % 3) * 28; brick < x + w - 18; brick += 76) {
+        sceneryRect(ctx, "#494b5a", brick, row - 12, 4, 12);
+      }
     }
+    for (let panel = x + 30; panel + 46 < x + w - 8; panel += 76) {
+      sceneryRect(ctx, "#333644", panel, y + 38, 46, h - 112);
+      sceneryRect(ctx, "#5d5c6e", panel, y + 38, 4, h - 112);
+      sceneryRect(ctx, "#4e505f", panel + 42, y + 38, 4, h - 112);
+      for (let slot = y + 55; slot < lip - 94; slot += 46) {
+        sceneryRect(ctx, "#282d3a", panel + 13, slot, 20, 32);
+        sceneryRect(ctx, "#555d6c", panel + 16, slot + 4, 14, 4);
+        if (slot > lip - 146) sceneryRect(ctx, "#a17e6d", panel + 16, slot + 4, 10, 4);
+      }
+    }
+
+    sceneryRect(ctx, "#555d6a", x, lip - 42, w, 22);
+    sceneryRect(ctx, "#3b4656", x, lip - 20, w, 16);
+    sceneryRect(ctx, "#a48d7b", x, lip - 42, w, 5);
+    sceneryRect(ctx, "#181e29", x, lip - 4, w, 4);
+    sceneryRect(ctx, "#c59a70", x, lip - 42, 9, 38);
+    for (let rib = x + 30; rib + 10 < x + w; rib += 52) {
+      sceneryRect(ctx, "#81848e", rib, lip - 41, 5, 37);
+      sceneryRect(ctx, "#272f3d", rib + 5, lip - 41, 4, 37);
+      sceneryRect(ctx, "#d9aa77", rib - 10, lip - 16, 4, 4);
+      sceneryRect(ctx, "#be916e", rib - 10, lip + 4, 4, 4);
+    }
+    sceneryRect(ctx, "#e1b580", x + 12, lip - 11, 12, 4);
+    sceneryRect(ctx, "#8c695e", x + 12, lip + 5, 12, 4);
   }
 }
 
-function drawInstructions() {
-  ctx.textAlign = "center";
-  for (const [x, title, subtitle] of instructions) {
-    ctx.font = "bold 18px monospace";
-    const titleWidth = ctx.measureText(title).width;
-    ctx.font = "12px monospace";
-    const subtitleWidth = ctx.measureText(subtitle).width;
-    const width = Math.max(titleWidth, subtitleWidth) + 28;
-    ctx.fillStyle = "rgba(255,252,239,.94)";
-    ctx.fillRect(x - width / 2, 218, width, 64);
-    ctx.strokeStyle = "#17120a";
-    ctx.lineWidth = 3;
-    ctx.strokeRect(x - width / 2, 218, width, 64);
-    ctx.fillStyle = "#17120a";
-    ctx.font = "bold 18px monospace";
-    ctx.fillText(title, x, 243);
-    ctx.fillStyle = "#4b3a12";
-    ctx.font = "12px monospace";
-    ctx.fillText(subtitle, x, 266);
+function drawTowerArena() {
+  const viewX = WORLD_W - W;
+  towerSky ??= sceneryLayer(0, paintDuskSky);
+  ctx.save();
+  ctx.translate(-viewX, 0);
+  drawDuskLayers(viewX, false, ctx, towerSky);
+  ctx.restore();
+
+  sceneryRect(ctx, "#252532", 0, 0, W, 160);
+  sceneryRect(ctx, "#535160", 0, 156, W, 14);
+  sceneryRect(ctx, "#96827c", 0, 167, W, 5);
+  for (let pillar = 0; pillar < W; pillar += 240) {
+    sceneryRect(ctx, "#424252", pillar, 170, 28, 210);
+    sceneryRect(ctx, "#77717e", pillar + 4, 170, 5, 210);
+    sceneryRect(ctx, "#a08074", pillar + 9, 338, 19, 5);
+    sceneryRect(ctx, "#444656", pillar + 28, 269, 212, 5);
+    sceneryRect(ctx, "#80808b", pillar + 28, 269, 212, 2);
   }
+  sceneryRect(ctx, "#3e4050", 0, 365, W, 15);
+  sceneryRect(ctx, "#92818a", 0, 365, W, 4);
+  sceneryRect(ctx, "#1a1e2a", 0, 380, W, H - 380);
+  sceneryRect(ctx, "#b49a86", 0, 380, W, 5);
+}
+
+// Sprite rows face right. Each character occupies one pixel; dots are transparent.
+function pixelSprite(palette, poses, pixel = 4) {
+  let left = Infinity;
+  let top = Infinity;
+  let right = 0;
+  let bottom = 0;
+  for (const rows of Object.values(poses)) {
+    rows.forEach((row, y) => {
+      for (let x = 0; x < row.length; x += 1) {
+        if (row[x] === ".") continue;
+        left = Math.min(left, x);
+        top = Math.min(top, y);
+        right = Math.max(right, x + 1);
+        bottom = Math.max(bottom, y + 1);
+      }
+    });
+  }
+
+  const frames = {};
+  for (const [name, rows] of Object.entries(poses)) {
+    frames[name] = [];
+    for (let y = top; y < bottom; y += 1) {
+      const row = rows[y] || "";
+      for (let x = left; x < Math.min(right, row.length);) {
+        const ink = row[x];
+        let end = x + 1;
+        while (end < row.length && row[end] === ink) end += 1;
+        if (ink !== ".") {
+          frames[name].push([
+            ink === "#" ? "#181319" : palette[ink],
+            (x - left) * pixel, (y - top) * pixel, (end - x) * pixel,
+          ]);
+        }
+        x = end;
+      }
+    }
+  }
+  return { w: (right - left) * pixel, h: (bottom - top) * pixel, pixel, frames };
+}
+
+function withPixelRows(rows, start, replacement) {
+  return rows.map((row, index) => replacement[index - start] ?? row);
+}
+
+function drawPixelSprite(sprite, pose, x, y, flip, flashColor, paint = ctx) {
+  const left = Math.round(x);
+  const top = Math.round(y);
+  for (const [color, dx, dy, width] of sprite.frames[pose]) {
+    paint.fillStyle = color === flashColor ? "#fff5df" : color;
+    paint.fillRect(left + (flip ? sprite.w - dx - width : dx), top + dy, width, sprite.pixel);
+  }
+}
+
+const BEAVER_PALETTE = {
+  o: "#be6839", h: "#eb9a58", d: "#8b442e", s: "#582c2c",
+  t: "#fff0ce", n: "#452830", k: "#34303b", b: "#ad754b", l: "#e5c68a",
+};
+const BEAVER_STANDING_ROWS = [
+  "......######......",
+  ".....#kkkkkk#.....",
+  ".....#kklkkk#.....",
+  "...###bbbbkk###...",
+  "..#llkbbbbkkkkl##.",
+  "...############...",
+  ".....#ddohhhoo#...",
+  "....#doohoohhoo#..",
+  "....#dooooo#ohho#.",
+  "....#doooohhoo##n#",
+  "....#ddooohhhh###.",
+  "...#dooohhohhtt#..",
+  "..#ddooohhhod##...",
+  ".#s#ddoohhoos#....",
+  "#sds#ddooooso#....",
+  "#dsds#ddddds##....",
+  ".######doo#ooh#...",
+  "......#########...",
+];
+const BEAVER_CROUCH_ROWS = [
+  ".......#####......",
+  "......#klkkk#.....",
+  "...###bbkkk####...",
+  "...#lbbbbkkkkkl#..",
+  "....############..",
+  "......#dohhhhoo#..",
+  "...###dooooo#oho#.",
+  "..#sdddoohhoo##n#.",
+  ".#sdsoooohhhho###.",
+  "#sdss#dddoohhtt#..",
+  "################..",
+];
+const BEAVER_HATLESS_ROWS = [
+  "..................",
+  "..................",
+  ".......##.........",
+  "......#od#..##....",
+  "......#hd###ho#...",
+  ".....#ohhoo###....",
+];
+const BEAVER_LOW_HATLESS_ROWS = [
+  "..................",
+  "..................",
+  ".......##...##....",
+  "......#od###ho#...",
+  ".....#ddohhho##...",
+];
+
+function beaverSprite(poses, hatless, mouth, mouthRow) {
+  const frames = {};
+  for (const [name, rows] of Object.entries(poses)) {
+    frames[name] = rows;
+    frames[name + "Bare"] = withPixelRows(rows, 0, hatless);
+    frames[name + "Open"] = withPixelRows(rows, mouthRow, mouth);
+    frames[name + "OpenBare"] = withPixelRows(frames[name + "Open"], 0, hatless);
+  }
+  return pixelSprite(BEAVER_PALETTE, frames);
+}
+
+const BEAVER_STANDING = beaverSprite({
+  idle: BEAVER_STANDING_ROWS,
+  stepA: withPixelRows(BEAVER_STANDING_ROWS, 13, [".#s#ddoohhoos#....","#sds#ddooooso#....","#dsds#dddddd##....",".#######so#ooh#...","......#####..####."]),
+  stepB: withPixelRows(BEAVER_STANDING_ROWS, 13, ["..#s#ddohhoos#....",".#sd#ddooooso#....","##sds#ddddds#.....","#ds#####ooh###....",".##..##########..."]),
+  air: withPixelRows(BEAVER_STANDING_ROWS, 13, [".#s#ddoohhoos#....","#sds#ddooohso#....","#dsds#ddo#hh##....",".######do####.....","......#####......."]),
+  throw: withPixelRows(BEAVER_STANDING_ROWS, 12, [
+    "..#ddooohh#ohh#...",
+    ".#s#ddoohh#hh##...",
+    "#sds#ddoooh##.....",
+  ]),
+}, BEAVER_HATLESS_ROWS, ["....#doooohhoo##n#","....#ddooohhhh###.","...#dooohhott#####"], 9);
+
+const BEAVER_CROUCHING = beaverSprite({
+  idle: BEAVER_CROUCH_ROWS,
+  stepA: withPixelRows(BEAVER_CROUCH_ROWS, 9, [
+    "#sdss#dddoohhtt#..",
+    ".#####..#########.",
+  ]),
+  stepB: withPixelRows(BEAVER_CROUCH_ROWS, 9, [
+    "#sdss#dddohhhtt#..",
+    "###########..###..",
+  ]),
+}, BEAVER_LOW_HATLESS_ROWS, ["..#sdddoohhoo##n#.",".#sdsoooohhhho###.","#sdss#dddoot######"], 7);
+
+const FEDORA = pixelSprite(BEAVER_PALETTE, { idle: BEAVER_STANDING_ROWS.slice(0, 6) }, 3);
+
+const player = {
+  x: 120,
+  y: GROUND - BEAVER_STANDING.h,
+  w: BEAVER_STANDING.w,
+  h: BEAVER_STANDING.h,
+  standingH: BEAVER_STANDING.h,
+  crouchingH: BEAVER_CROUCHING.h,
+  vx: 0,
+  vy: 0,
+  facing: 1,
+  grounded: false,
+  hp: 100,
+  ammo: 3,
+  invulnerableUntil: 0,
+  lockedUntil: 0,
+  spitUntil: 0,
+  throwUntil: 0,
+  slam: false,
+  crouching: false,
+  jumpsUsed: 0,
+  lastDownAt: -1000,
+  dropThroughUntil: 0,
+};
+
+function drawBeaver(actor, pose, open, hatOn) {
+  const sprite = actor.crouching ? BEAVER_CROUCHING : BEAVER_STANDING;
+  const frame = pose + (open ? "Open" : "") + (hatOn ? "" : "Bare");
+  drawPixelSprite(sprite, frame, actor.x, actor.y, actor.facing < 0);
 }
 
 function drawPlayer(now) {
-  const blink = now < player.invulnerableUntil && Math.floor(now / 70) % 2 === 0;
-  if (blink) return;
-  const x = player.x;
-  const y = player.y;
-  const centerX = x + player.w / 2;
-  const direction = player.facing;
-  const bodyCenterY = y + player.h - 28;
+  if (now < player.invulnerableUntil && Math.floor(now / 70) % 2 === 0) return;
+  const tongue = state.attacks.find((attack) => attack.kind === "tongue");
+  const slamImpact = state.attacks.some((attack) => attack.kind === "slam" && attack.age < 110);
+  let pose = "idle";
+  if (!player.crouching && now < player.throwUntil) pose = "throw";
+  else if (!player.crouching && (!player.grounded || slamImpact)) pose = "air";
+  else if (Math.abs(player.vx) > 25) pose = Math.floor(now / (player.crouching ? 140 : 95)) % 2 ? "stepA" : "stepB";
+  const actor = tongue ? { ...player, facing: tongue.direction } : player;
+  drawBeaver(actor, pose, !!tongue || now < player.spitUntil, !state.hat);
+  if (tongue) drawTongue(tongueStrike(actor, tongue));
+}
 
-  ctx.save();
-  if (player.slam) ctx.translate(0, Math.sin(now / 25) * 2);
-  ctx.fillStyle = "#08090a";
-  ctx.beginPath();
-  if (player.crouching) ctx.ellipse(centerX, bodyCenterY + 5, 31, 20, 0, 0, Math.PI * 2);
-  else ctx.arc(centerX, bodyCenterY, 29, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = player.slam ? "#f0d06c" : "#343434";
-  ctx.lineWidth = 3;
-  ctx.stroke();
+const ENEMY_ART = {
+  shield: {
+    accent: "g",
+    palette: { g: "#ffda55", y: "#d68c28", d: "#803d2a", h: "#ffd495", s: "#ed9b64", m: "#a8a29b" },
+    rows: [
+      "..................",
+      ".....######.......",
+      "....##dddd##......",
+      "...##dggggg##.....",
+      "...#ddshhhss#.....",
+      "...#ddsh#hs#......",
+      "..##dd#ssh##......",
+      ".##yyyd####.####..",
+      ".#yygghshs###gm#..",
+      "##yyggsshs##mmy##.",
+      "#dyyygyd#ss#mm#g#.",
+      "#dyydgyyd###mmm##.",
+      ".#dddgyyy#####g#..",
+      ".##dyyygyyd#####..",
+      "..##d###d###.#d#..",
+      "...#ss#.##s#.#d#..",
+      "...####..#######..",
+    ],
+  },
+  sprinter: {
+    accent: "r",
+    palette: { r: "#e44948", d: "#792a39", b: "#5e7699", i: "#c5e4f0", s: "#ed9a73", h: "#f5ce89" },
+    rows: [
+      "..................",
+      "...........##.....",
+      "..........#i#.....",
+      "........##ii#.....",
+      ".......#bbiib##...",
+      ".......#biiiii##..",
+      ".......###s#s##...",
+      ".....###b#sshh#...",
+      "...###r#b##hhh#...",
+      ".###rr#bii###h#...",
+      ".#drrr#bibbr###...",
+      "..##d#rddbbrs##...",
+      "....##rrr##s##....",
+      ".....###rr###.....",
+      "......#dd#r#......",
+      "......#rr#r##.....",
+      "......#######.....",
+    ],
+  },
+  high: {
+    accent: "c",
+    palette: { c: "#64b7e0", b: "#226ba7", d: "#20405f", s: "#8ca392", h: "#e5e7b9", y: "#ffc74c" },
+    rows: [
+      "..................",
+      "..................",
+      "..................",
+      "......###.........",
+      ".....#dd#.........",
+      "....#dd#ss#####...",
+      "....#d#shhs#hhh###",
+      "....##ssshhhhhhs#.",
+      "....#ssshh#######.",
+      "...##cchhhh#......",
+      "...#ddccb##.......",
+      "..##sbccyy#.......",
+      ".#dssdbbyy#.......",
+      "##dssdbby#........",
+      "#ds#sdd###........",
+      "##s#dd##..........",
+      ".#####............",
+    ],
+  },
+  rookie: {
+    accent: "i",
+    palette: { i: "#f4ead4", s: "#db997a", m: "#a5a9ad", d: "#535c70" },
+    rows: [
+      "..................",
+      ".........#........",
+      "........#i#.......",
+      ".......#mi#.......",
+      "......#dmi##......",
+      ".....#dmiii##.....",
+      ".....####ii###....",
+      ".....#dm#s#s#.....",
+      ".....#dm#sss#.....",
+      "....##mmm#######..",
+      "...#dmdmm#iiiim#..",
+      "...#dmdm#miimmi#..",
+      "...#dmdm#mmiimi#..",
+      "....#dmm#mmiim#...",
+      ".....###d#iim#....",
+      "......#d###m#.....",
+      "......#######.....",
+    ],
+  },
+};
 
-  ctx.fillStyle = "#f1e6c5";
-  ctx.beginPath();
-  ctx.arc(centerX + direction * 14, bodyCenterY - 8, 12, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#08090a";
-  ctx.font = "bold 15px monospace";
-  ctx.textAlign = "center";
-  ctx.fillText("8", centerX + direction * 14, bodyCenterY - 3);
+const SPRINTER_RUN_ROWS = [
+  [
+    "...###rrr###......",
+    "..##rr###dr##.....",
+    ".##rd##..##rr#....",
+    ".####.....#####...",
+  ],
+  [
+    "......##rr###.....",
+    "......#rr#dr##....",
+    "....###r##.#rr##..",
+    "....####...#####..",
+  ],
+];
+const PIKE_OPEN_JAW_ROWS = [
+  "....##ssshh#######",
+  "....#ssshh#hhhhh##",
+];
 
-  ctx.fillStyle = "#050506";
-  ctx.fillRect(centerX + direction * 2 - (direction < 0 ? 20 : 0), bodyCenterY + 7, 20, 11);
-  ctx.fillStyle = "#d83c3e";
-  ctx.fillRect(centerX + direction * 7 - (direction < 0 ? 14 : 0), bodyCenterY + 13, 14, 7);
+const ENEMY_POSES = {
+  shield: {
+    stepA: withPixelRows(ENEMY_ART.shield.rows, 14, ["..##d###d###.#d#..","..##s#..#ss#.#d#..","..#####.########.."]),
+    stepB: withPixelRows(ENEMY_ART.shield.rows, 14, ["...#d###d###.#d#..","...#ss#..##s##d#..","...########.####.."]),
+    windup: withPixelRows(ENEMY_ART.shield.rows, 0, [
+      ".............####.",
+      ".....######..#mg#.",
+      "....##dddd##.#mg##",
+      "...##dggggg###mmg#",
+      "...#ddshhhss###d##",
+      "...#ddsh#hs#.#d#..",
+      "..##dd#ssh##.#d#..",
+      ".##yyyd#####hhd#..",
+      ".#yygghshs#ss###..",
+      "##yyggsshs#.#d#...",
+      "#dyyygyd#ss##d#...",
+      "#dyydgyyd###d#....",
+      ".#dddgyyy#..##....",
+      ".##dyyygyyd##.....",
+      "..##d###d###......",
+      "...#ss#.##s#......",
+      "...####..####.....",
+    ]),
+    attack: withPixelRows(ENEMY_ART.shield.rows, 7, [".##yyyd#####......",".#yygghshss##.....","##yyggsshs###.....","#dyyygyd#ss###....","#dyydgyyd##dd###..",".#dddgyyy#..#dd###",".##dyyygyyd###mmg#","..##d###d###.#mg##","...#ss#.##s###mg#.","...####..########."]),
+  },
+  sprinter: {
+    stepA: withPixelRows(ENEMY_ART.sprinter.rows, 13, SPRINTER_RUN_ROWS[0]),
+    stepB: withPixelRows(ENEMY_ART.sprinter.rows, 13, SPRINTER_RUN_ROWS[1]),
+    windup: withPixelRows(ENEMY_ART.sprinter.rows, 0, ["..................","...........##.....","..........#i#.....","........##ii#.....",".......#bbiib##...",".....###biiiii##..","...###r###s#s##...","..##rr#b##sshh#...",".#drrr#bii#hhh#..."]),
+    dashA: withPixelRows(withPixelRows(ENEMY_ART.sprinter.rows, 0, ["..................",".............#....","............#i#...","...........#ii#...",".........##biib##.","......####biiiii##","...###r#b###s#s###","..##rr#bii##sshh##",".#drr#bibbr##hhh#."]), 13, SPRINTER_RUN_ROWS[0]),
+    dashB: withPixelRows(withPixelRows(ENEMY_ART.sprinter.rows, 0, ["..................",".............#....","............#i#...","...........#ii#...",".........##biib##.","......####biiiii##","...###r#b###s#s###","..##rr#bii##sshh##",".#drr#bibbr##hhh#."]), 13, SPRINTER_RUN_ROWS[1]),
+  },
+  high: {
+    fin: withPixelRows(ENEMY_ART.high.rows, 12, [".#dssdbbyy#.......","#ddssdbby#........","#ds#sdd###........",".#s#dd##..........","..####............"]),
+    windup: withPixelRows(ENEMY_ART.high.rows, 7, PIKE_OPEN_JAW_ROWS),
+    attack: withPixelRows(ENEMY_ART.high.rows, 6, ["....#d#shhs#hh###.","....##ssshh#####..","....#sssh##dddd###","...##cchh#hhhhh##."]),
+  },
+  rookie: {
+    stepA: withPixelRows(ENEMY_ART.rookie.rows, 14, [".....###d#iim#....",".....#dd###m#.....",".....####.####...."]),
+    stepB: withPixelRows(ENEMY_ART.rookie.rows, 14, [".....###d#iim#....",".......#####m#....",".....#####.####..."]),
+    attack: withPixelRows(ENEMY_ART.rookie.rows, 8, [".....#dm#sss###...","....##mmm###i####.","...#dmdmmm#iiiim#.","...#dmdmmm#miimmi#","...#dmdm###mmiimi#","....#dmmd##mmiim#.",".....###dd#miim#..","......#d###mm#....","......########...."]),
+  },
+};
 
-  if (!state.hat) {
-    ctx.fillStyle = "#171719";
-    ctx.fillRect(centerX - 31, bodyCenterY - 30, 62, 8);
-    ctx.fillRect(centerX - 20, bodyCenterY - 39, 39, 12);
-    ctx.strokeStyle = "#cbbd92";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(centerX - 31, bodyCenterY - 30, 62, 8);
+const ENEMY_SPRITES = Object.fromEntries(Object.entries(ENEMY_ART).map(([kind, { palette, rows }]) => [
+  kind, pixelSprite(palette, { idle: rows, ...ENEMY_POSES[kind] }),
+]));
+
+function enemyPose(enemy, now) {
+  const moving = enemy.grounded && Math.abs(enemy.vx) > 20;
+  const attacking = now < enemy.attackUntil;
+  const warning = now < enemy.warningUntil;
+  const step = Math.floor(now / 120) % 2 ? "stepA" : "stepB";
+
+  switch (enemy.kind) {
+    case "shield": return attacking ? "attack" : warning ? "windup" : moving ? step : "idle";
+    case "sprinter":
+      if (warning) return "windup";
+      if (moving && now < enemy.dashUntil) return Math.floor(now / 70) % 2 ? "dashA" : "dashB";
+      return attacking ? "dashA" : moving ? step : "idle";
+    case "high": return attacking ? "attack" : warning ? "windup" : Math.floor(now / 190) % 2 ? "fin" : "idle";
+    case "rookie": return attacking ? "attack" : moving ? step : "idle";
   }
-  ctx.restore();
+  return "idle";
 }
 
 function drawEnemies(now) {
-  const colors = {
-    rookie: "#ddd3b6",
-    sprinter: "#e65b43",
-    high: "#77b9bf",
-    shield: "#d9ad42",
-  };
   for (const enemy of state.enemies) {
     if (!enemy.alive) continue;
-    const wobble = Math.sin(now / 220 + enemy.phase) * 2;
+    const sprite = ENEMY_SPRITES[enemy.kind];
+    const art = ENEMY_ART[enemy.kind];
+    const color = art.palette[art.accent];
     const warning = now < enemy.warningUntil;
-    const color = now < enemy.hitUntil || (warning && Math.floor(now / 55) % 2 === 0)
-      ? "#ffffff"
-      : colors[enemy.kind];
-    const cx = enemy.x + enemy.w / 2;
-    const cy = enemy.y + 28 + wobble;
-    ctx.fillStyle = "#101012";
-    ctx.beginPath();
-    ctx.arc(cx, cy, 24, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 4;
-    ctx.stroke();
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.arc(cx + (player.x < enemy.x ? -8 : 8), cy - 7, 8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#090909";
-    ctx.fillRect(cx - 8, cy + 8, 18, 4);
-    if (enemy.kind === "shield") {
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 5;
-      ctx.strokeRect(enemy.x - 4, enemy.y + 8, 12, 38);
-    }
+    const flash = now < enemy.hitUntil;
+    const flip = !enemy.passive && (Math.abs(enemy.vx) > 20 && enemy.grounded && !flash
+      ? enemy.vx < 0
+      : player.x + player.w / 2 < enemy.x + enemy.w / 2);
+    drawPixelSprite(sprite, enemyPose(enemy, now), enemy.x, enemy.y, flip, flash ? color : undefined);
     if (warning) {
       ctx.strokeStyle = "#f4ecd5";
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(cx, cy, 31 + Math.sin(now / 35) * 3, 0, Math.PI * 2);
+      ctx.arc(enemy.x + enemy.w / 2, enemy.y + enemy.h / 2, Math.max(enemy.w, enemy.h) / 2 + 6 + Math.sin(now / 35) * 3, 0, Math.PI * 2);
       ctx.stroke();
     }
     ctx.fillStyle = "rgba(10,10,12,.8)";
     ctx.fillRect(enemy.x, enemy.y - 9, enemy.w, 4);
-    ctx.fillStyle = color;
+    ctx.fillStyle = flash ? "#ffffff" : color;
     ctx.fillRect(enemy.x, enemy.y - 9, enemy.w * (enemy.hp / enemy.maxHp), 4);
   }
 }
 
+function drawTongue({ x, y, reach, direction }) {
+  const width = Math.round(reach);
+  if (width < 2) return;
+  const left = Math.round(direction > 0 ? x : x - reach);
+  const top = Math.round(y) - 4;
+  ctx.fillStyle = "#452830";
+  ctx.fillRect(left, top, width, 8);
+  if (width < 5) return;
+  ctx.fillStyle = "#de4748";
+  ctx.fillRect(left + 2, top + 2, width - 4, 4);
+  ctx.fillStyle = "#f58c76";
+  ctx.fillRect(left + 2, top + 2, width - 4, 2);
+}
+
 function drawAttacks() {
   for (const attack of state.attacks) {
-    if (attack.kind === "tongue") {
-      const mouthX = player.x + player.w / 2 + attack.direction * 7;
-      const mouthY = player.y + (player.crouching ? 27 : 48);
-      const reach = 100 * Math.max(0, Math.min(1, attack.age / 65, (attack.duration - attack.age) / 55));
-      ctx.fillStyle = "#dc3d43";
-      const x = attack.direction > 0 ? mouthX : mouthX - reach;
-      ctx.fillRect(x, mouthY - 6, reach, 12);
-      ctx.fillStyle = "#ef6d69";
-      ctx.fillRect(x, mouthY - 4, reach, 3);
-    } else {
-      const radius = 105 * Math.min(1, attack.age / 90);
-      ctx.strokeStyle = `rgba(240,208,108,${1 - attack.age / attack.duration})`;
-      ctx.lineWidth = 7;
-      ctx.beginPath();
-      ctx.ellipse(attack.x, attack.y, radius, 18, 0, Math.PI, Math.PI * 2);
-      ctx.stroke();
-    }
+    if (attack.kind !== "slam") continue;
+    const radius = 105 * Math.min(1, attack.age / 90);
+    ctx.strokeStyle = `rgba(240,208,108,${1 - attack.age / attack.duration})`;
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.ellipse(attack.x, attack.y, radius, 18, 0, Math.PI, Math.PI * 2);
+    ctx.stroke();
   }
 }
 
@@ -1792,18 +2486,42 @@ function drawPickups() {
   }
 }
 
-function drawProjectiles() {
-  for (const shot of state.projectiles) {
-    ctx.fillStyle = "#bce05b";
-    ctx.beginPath();
-    ctx.arc(shot.x, shot.y, shot.r, 0, Math.PI * 2);
-    ctx.fill();
+const projectileSprites = new Map();
+
+function projectileSprite(radius, hostile) {
+  const key = `${radius}:${hostile}`;
+  if (projectileSprites.has(key)) return projectileSprites.get(key);
+
+  const center = Math.ceil(radius * 2.8);
+  const sprite = document.createElement("canvas");
+  sprite.width = sprite.height = center * 2;
+  const paint = sprite.getContext("2d");
+  const glow = hostile ? "255,104,75" : "104,255,164";
+  const halo = paint.createRadialGradient(center, center, radius * 0.6, center, center, center);
+  halo.addColorStop(0, `rgba(${glow},.88)`);
+  halo.addColorStop(0.42, `rgba(${glow},.36)`);
+  halo.addColorStop(1, `rgba(${glow},0)`);
+  sceneryRect(paint, halo, 0, 0, sprite.width, sprite.height);
+
+  function disk(ink, size, offset = 0) {
+    paint.fillStyle = ink;
+    paint.beginPath();
+    paint.arc(center + offset, center + offset, size, 0, Math.PI * 2);
+    paint.fill();
   }
-  for (const shot of state.enemyProjectiles) {
-    ctx.fillStyle = "#e75c49";
-    ctx.beginPath();
-    ctx.arc(shot.x, shot.y, shot.r, 0, Math.PI * 2);
-    ctx.fill();
+  disk(hostile ? "#6a303e" : "#274e51", radius);
+  disk(hostile ? "#ff8e69" : "#b9f581", radius - 1.5);
+  disk(hostile ? "#fff2cc" : "#f2ffdc", radius * 0.43, -1.5);
+  projectileSprites.set(key, sprite);
+  return sprite;
+}
+
+function drawProjectiles() {
+  for (const [shots, hostile] of [[state.projectiles, false], [state.enemyProjectiles, true]]) {
+    for (const shot of shots) {
+      const sprite = projectileSprite(shot.r, hostile);
+      ctx.drawImage(sprite, shot.x - sprite.width / 2, shot.y - sprite.height / 2);
+    }
   }
 }
 
@@ -1826,12 +2544,7 @@ function drawHat(now) {
   ctx.save();
   ctx.translate(hat.x, hat.y);
   ctx.rotate((now / 70) * hat.direction);
-  ctx.fillStyle = "#171719";
-  ctx.fillRect(-25, -4, 50, 8);
-  ctx.fillRect(-15, -13, 30, 12);
-  ctx.strokeStyle = "#cbbd92";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(-25, -4, 50, 8);
+  drawPixelSprite(FEDORA, "idle", -FEDORA.w / 2, -FEDORA.h / 2, hat.direction < 0);
   ctx.restore();
 }
 
@@ -1890,9 +2603,14 @@ function random(min, max) {
 }
 
 function frame(time) {
-  const dt = Math.min(0.033, (time - state.lastTime) / 1000 || 0);
+  const dt = clamp((time - state.lastTime) / 1000, 0, 0.033);
   state.lastTime = time;
-  update(dt, time);
+  if (state.openingAt !== null && time - state.openingAt >= OPENING_DURATION) {
+    finishPrologueStart(time);
+  } else {
+    update(dt, time);
+  }
+  updateContextHint(time);
   draw(time);
   pressed.clear();
   requestAnimationFrame(frame);
@@ -1904,7 +2622,7 @@ async function toggleFullscreen() {
 }
 
 function pauseGame() {
-  if (!state.running || ui.defeat.open) return;
+  if (!state.running || ui.defeat.open || ui.victory.open) return;
   state.running = false;
   clearInputState();
   ui.pause.showModal();
@@ -1917,8 +2635,11 @@ function resumeGame() {
   state.lastTime = performance.now();
 }
 
-document.getElementById("startButton").addEventListener("click", startGame);
-document.getElementById("fullscreenButton").addEventListener("click", toggleFullscreen);
+document.getElementById("newGameButton").addEventListener("click", startNewGame);
+document.getElementById("storyContinueButton").addEventListener("click", startNewGame);
+document.getElementById("storyBackButton").addEventListener("click", showStartScreen);
+document.getElementById("prologueLevelButton").addEventListener("click", startCampaignPrologue);
+document.getElementById("levelOneButton").addEventListener("click", showComingSoonLevel);
 document.getElementById("gameFullscreenButton").addEventListener("click", toggleFullscreen);
 document.getElementById("pauseButton").addEventListener("click", pauseGame);
 document.getElementById("controlsSettingsButton").addEventListener("click", startControlEdit);
@@ -1945,9 +2666,11 @@ document.getElementById("restartButton").addEventListener("click", () => {
 });
 document.getElementById("victoryRestartButton").addEventListener("click", () => {
   ui.victory.close();
-  resetWorld(false);
-  state.running = true;
-  state.lastTime = performance.now();
+  startCampaignPrologue();
+});
+document.getElementById("victoryLevelSelectButton").addEventListener("click", () => {
+  ui.victory.close();
+  showLevelSelect();
 });
 
 function bindTouchActivation(id, handler) {
@@ -1959,8 +2682,11 @@ function bindTouchActivation(id, handler) {
   }, { passive: false });
 }
 
-bindTouchActivation("startButton", startGame);
-bindTouchActivation("fullscreenButton", toggleFullscreen);
+bindTouchActivation("newGameButton", startNewGame);
+bindTouchActivation("storyContinueButton", startNewGame);
+bindTouchActivation("storyBackButton", showStartScreen);
+bindTouchActivation("prologueLevelButton", startCampaignPrologue);
+bindTouchActivation("levelOneButton", showComingSoonLevel);
 bindTouchActivation("gameFullscreenButton", toggleFullscreen);
 bindTouchActivation("pauseButton", pauseGame);
 bindTouchActivation("controlsSettingsButton", startControlEdit);
@@ -1987,9 +2713,11 @@ bindTouchActivation("restartButton", () => {
 });
 bindTouchActivation("victoryRestartButton", () => {
   if (ui.victory.open) ui.victory.close();
-  resetWorld(false);
-  state.running = true;
-  state.lastTime = performance.now();
+  startCampaignPrologue();
+});
+bindTouchActivation("victoryLevelSelectButton", () => {
+  if (ui.victory.open) ui.victory.close();
+  showLevelSelect();
 });
 
 document.querySelectorAll(".touch-button").forEach((button) => {
@@ -2054,13 +2782,11 @@ document.querySelectorAll("button, canvas, #game-root, .hud").forEach((element) 
   window.addEventListener(eventName, (event) => event.preventDefault(), { passive: false });
 });
 
-document.addEventListener("touchstart", (event) => {
-  event.preventDefault();
-}, { passive: false });
-
-document.addEventListener("touchmove", (event) => {
-  event.preventDefault();
-}, { passive: false });
+for (const eventName of ["touchstart", "touchmove"]) {
+  document.addEventListener(eventName, (event) => {
+    if (!ui.story.contains(event.target)) event.preventDefault();
+  }, { passive: false });
+}
 
 window.addEventListener("blur", clearInputState);
 window.addEventListener("keydown", keyDown);
@@ -2068,4 +2794,7 @@ window.addEventListener("keyup", keyUp);
 
 applyControlLayout();
 resetWorld(false);
+updateLevelSelect();
+drawStartWordmark();
+draw(performance.now());
 requestAnimationFrame(frame);

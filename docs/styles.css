@@ -80,29 +80,158 @@ button:hover {
   image-rendering: pixelated;
 }
 
-.start-screen {
+.start-screen,
+.story-screen,
+.level-select {
   position: fixed;
   inset: 0;
   z-index: 10;
   display: grid;
   place-items: center;
   padding: 24px;
+}
+
+.story-screen,
+.level-select {
   background:
     linear-gradient(rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.78)),
     repeating-linear-gradient(90deg, transparent 0 94px, rgba(20, 14, 2, 0.32) 94px 98px),
     #d3a926;
 }
 
-.start-screen.is-hidden {
+.start-screen {
+  overflow: hidden;
+  padding: 16px max(16px, env(safe-area-inset-right)) 16px max(16px, env(safe-area-inset-left));
+}
+
+.start-screen.is-launching {
+  pointer-events: none;
+}
+
+.start-content {
+  display: grid;
+  justify-items: center;
+  gap: 24px;
+  width: min(748px, 100%);
+  padding-bottom: 86px;
+  transition: opacity 380ms ease-out, transform 450ms ease-out;
+}
+
+.start-screen.is-launching .start-content {
+  opacity: 0;
+  transform: translateY(-12px);
+}
+
+.start-title {
+  width: 100%;
+  margin: 0;
+}
+
+.start-title canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+}
+
+.screen-reader-copy {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.start-button {
+  min-width: 180px;
+  min-height: 52px;
+  border: 3px solid #252438;
+  border-radius: 2px;
+  color: #242135;
+  background: #f7c888;
+  box-shadow: inset 0 3px #ffe4ab, 0 5px #252438;
+  font-weight: 800;
+}
+
+.start-button:hover {
+  border-color: #252438;
+  background: #ffdb9d;
+}
+
+.start-button:focus-visible {
+  outline: 2px solid #fff2ca;
+  outline-offset: 4px;
+}
+
+.start-button:active {
+  box-shadow: inset 0 3px #e4a16f, 0 2px #252438;
+  transform: translateY(3px);
+}
+
+.game-hint {
+  position: fixed;
+  z-index: 7;
+  top: max(68px, calc(env(safe-area-inset-top) + 52px));
+  left: 50%;
+  width: max-content;
+  max-width: min(410px, calc(100% - 32px));
+  padding: 8px 14px;
+  border: 2px solid #2d2839;
+  border-left: 5px solid #e5a678;
+  border-radius: 4px;
+  color: #2b2538;
+  background: #fff2d6;
+  box-shadow: 0 3px #282435;
+  text-align: center;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.game-hint[hidden] {
   display: none;
 }
 
+.game-hint strong,
+.game-hint span {
+  display: block;
+}
+
+.game-hint span {
+  margin-top: 3px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .start-content {
+    transition: none;
+  }
+}
+
+.start-screen.is-hidden,
+.story-screen.is-hidden,
+.level-select.is-hidden {
+  display: none;
+}
+
+.story-screen {
+  align-items: safe center;
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+
 .start-screen:not(.is-hidden) ~ #mobileControls,
+.story-screen:not(.is-hidden) ~ #mobileControls,
+.level-select:not(.is-hidden) ~ #mobileControls,
+.level-select:not(.is-hidden) ~ #controlEditor,
+.story-screen:not(.is-hidden) ~ #controlEditor,
 .start-screen:not(.is-hidden) ~ #controlEditor {
   display: none !important;
 }
 
-.start-content {
+.story-content,
+.level-select-content {
   width: min(680px, 100%);
   text-align: center;
   text-shadow: 0 3px #000;
@@ -114,12 +243,104 @@ button:hover {
   text-transform: uppercase;
 }
 
-h1 {
-  margin: 0;
-  font-size: clamp(46px, 9vw, 88px);
-  line-height: 0.9;
-  letter-spacing: 0;
+.story-screen h2,
+.level-select h2 {
+  margin: 0 0 18px;
+  font-size: clamp(34px, 6vw, 58px);
+  line-height: 1;
   text-transform: uppercase;
+}
+
+.comic-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  width: min(860px, 100%);
+  margin: 22px auto;
+}
+
+.comic-strip article {
+  min-height: 150px;
+  padding: 14px;
+  border: 3px solid #17120a;
+  border-radius: 7px;
+  color: #17120a;
+  background: rgba(255, 252, 239, 0.95);
+  text-align: left;
+  text-shadow: none;
+  box-shadow: 0 5px 0 rgba(0, 0, 0, 0.28);
+}
+
+.comic-strip strong {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-bottom: 12px;
+  border-radius: 50%;
+  color: #fff8df;
+  background: #17120a;
+}
+
+.comic-strip span {
+  display: block;
+  line-height: 1.45;
+}
+
+.level-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  width: min(760px, 100%);
+  margin: 22px auto 0;
+}
+
+.level-card {
+  min-height: 118px;
+  padding: 14px;
+  border: 3px solid #17120a;
+  border-radius: 7px;
+  color: #17120a;
+  background: rgba(255, 252, 239, 0.94);
+  text-align: left;
+  box-shadow: 0 5px 0 rgba(0, 0, 0, 0.28);
+}
+
+.level-card strong,
+.level-card span,
+.level-card small {
+  display: block;
+}
+
+.level-card strong {
+  margin: 6px 0 8px;
+  font-size: 22px;
+  text-transform: uppercase;
+}
+
+.level-card small {
+  color: #4b3a12;
+  line-height: 1.35;
+}
+
+.level-kicker {
+  color: #7a1f1f;
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.level-card.is-unlocked {
+  border-color: #f0d06c;
+}
+
+.level-card:disabled {
+  opacity: 0.58;
+  cursor: default;
+}
+
+.final-card {
+  grid-column: 1 / -1;
 }
 
 .intro-copy {
@@ -132,6 +353,7 @@ h1 {
 .menu-actions,
 .dialog-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   gap: 10px;
 }
@@ -242,8 +464,76 @@ dialog h2 {
     font-size: 11px;
   }
 
+  .menu-actions,
   .dialog-actions {
     flex-direction: column;
+    align-items: center;
+  }
+
+  .menu-actions button:not(.icon-button) {
+    width: min(280px, 100%);
+  }
+
+  .comic-strip,
+  .level-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 460px) {
+  .start-content {
+    gap: 14px;
+    width: min(540px, 100%);
+    padding-bottom: 36px;
+  }
+
+  .start-button {
+    min-height: 46px;
+  }
+
+  .game-hint {
+    top: max(51px, calc(env(safe-area-inset-top) + 45px));
+    padding-block: 6px;
+    font-size: 14px;
+  }
+
+  .story-screen {
+    padding: 12px max(12px, env(safe-area-inset-right)) 12px max(12px, env(safe-area-inset-left));
+  }
+
+  .story-content .menu-actions {
+    flex-direction: row;
+  }
+
+  .story-content .menu-actions button:not(.icon-button) {
+    width: auto;
+  }
+
+  .story-content .eyebrow {
+    margin-bottom: 6px;
+  }
+
+  .story-screen h2 {
+    margin-bottom: 0;
+    font-size: 32px;
+  }
+
+  .comic-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin: 12px auto;
+  }
+
+  .comic-strip article {
+    min-height: 0;
+    padding: 10px;
+    font-size: 14px;
+  }
+
+  .comic-strip strong {
+    width: 24px;
+    height: 24px;
+    margin-bottom: 6px;
   }
 }
 
