@@ -18,11 +18,12 @@ const ENEMY_SHOT_RANGE = 1500;
 const MOBILE_WORLD_Y = -92;
 const OPENING_ZOOM = 0.8;
 const OPENING_DURATION = 900;
-const HINT_DURATION = 3700;
+const HINT_RETRY_DELAY = 3200;
 const DASH_ENEMY_RULES = {
   detectionRange: 900,
   triggerRange: 330,
   walkSpeed: 230,
+  dashSpeed: 430,
   windup: 360,
   dashDuration: 900,
   cooldown: 1550,
@@ -36,18 +37,28 @@ const SHOOTER_BURST_RULES = {
   shotGap: 170,
   cooldown: 1850,
 };
-const BOSS_TRIGGER_X = 4920;
+const BOSS_ENTRANCE = { x: 4850, y: 374, w: 88, h: GROUND - 374 };
+const BOSS_ENTRY_MS = 640;
+const GATE_SLIDE_MS = 430;
 const BOSS_NOTE_TRAVEL = 1400;
 const BOSS_HIT_WINDOW = 170;
+const BOSS_BEAT_MS = 400;
+const BOSS_STEP_MS = BOSS_BEAT_MS / 4;
+const BOSS_COUNT_IN_BEATS = 3;
+const BOSS_PHRASE_BEATS = 8;
+const BOSS_TARGET_BEATS = 5;
+const DIRECTOR_X = W - 200;
+const DIRECTOR_FLOOR = 380;
+const BOSS_HERO_X = 185;
+const TAIL_ATTACK_DURATION = 190;
 
 const ui = {
   start: document.getElementById("startScreen"),
   story: document.getElementById("storyScreen"),
-  levelSelect: document.getElementById("levelSelect"),
   hud: document.getElementById("hud"),
   hint: document.getElementById("gameHint"),
   hintTitle: document.getElementById("gameHintTitle"),
-  hintText: document.getElementById("gameHintText"),
+  hintKeys: document.getElementById("gameHintKeys"),
   hpBar: document.getElementById("healthBar"),
   hpText: document.getElementById("healthText"),
   ammo: document.getElementById("ammoText"),
@@ -56,9 +67,6 @@ const ui = {
   musicEnabled: document.getElementById("musicEnabled"),
   defeat: document.getElementById("defeatDialog"),
   victory: document.getElementById("victoryDialog"),
-  prologueStatus: document.getElementById("prologueStatus"),
-  levelOneStatus: document.getElementById("levelOneStatus"),
-  levelOneButton: document.getElementById("levelOneButton"),
 };
 
 const mobileLandscapeQuery = window.matchMedia?.("(hover: none) and (pointer: coarse) and (orientation: landscape)");
@@ -112,22 +120,24 @@ const enemyPlan = [
 ];
 
 const instructions = [
-  [120, "Движение и прыжок", "A / D и W или ← / → и ↑", "Стрелки слева, «Прыжок» справа"],
-  [445, "Удар языком", "Подойди к рыцарю и нажми J", "Подойди к рыцарю и нажми «Удар»"],
-  [900, "Двойной прыжок", "Нажми W / ↑ ещё раз в воздухе", "Нажми «Прыжок» ещё раз в воздухе"],
-  [2080, "Дальний выстрел", "Стреляй по щуке на L", "Стреляй по щуке кнопкой «Плевок»"],
-  [2490, "Победи тяжеловеса", "Сломай защиту: в прыжке ↓ + J", "В прыжке нажми кнопку «Вниз»"],
-  [3290, "Метни шляпу", "Возвратный бросок: K", "Нажми кнопку «Шляпа»"],
-  [4180, "Присядь перед трубой", "Удерживай S / ↓ и двигайся вправо", "Удерживай «Присесть» и двигайся вправо"],
+  { action: "tail", from: 0, to: 890, title: "Удар хвостом", keys: ["J"] },
+  { action: "doubleJump", from: 890, to: 1780, title: "Двойной прыжок", keys: ["↑", "↑"] },
+  { action: "spit", from: 2080, to: 2740, title: "Выстрел", keys: ["L"] },
+  { action: "slam", from: 2710, to: 3290, title: "Удар сверху", keys: ["↑", "·", "↓", "+", "J"], touchKeys: ["↑", "·", "↓J"], target: "heavy" },
+  { action: "hat", from: 3290, to: 3622, title: "Бросок", keys: ["K"], target: "turret" },
+  { action: "crawl", from: 4180, to: 4750, title: "Ползти", keys: ["↓", "+", "→"] },
 ];
+const bossHint = { title: "В такт", keys: ["J"] };
 
 const state = {
   running: false,
   lastTime: 0,
   cameraX: 0,
   openingAt: null,
-  hintIndex: -1,
+  hintPractice: new Map(),
+  hintShown: null,
   hintSince: 0,
+  hintKeycaps: null,
   message: "",
   messageUntil: 0,
   particles: [],
@@ -139,7 +149,8 @@ const state = {
   enemies: [],
   hat: null,
   doorOpen: false,
-  doorOpenAt: 0,
+  doorSlide: null,
+  bossEntry: null,
   respawnUntil: 0,
   mode: "level",
   boss: null,
@@ -197,7 +208,13 @@ const SOLO_LINES = [
   [[0, 87, 2], [3, 83, 3], [7, 78, 1], [8, 81, 1], [9, 83, 1], [10, 87, 1], [12, 88, 4, 0.8]],
 ];
 const SOLO_ROOTS = [40, 36, 38, 47];
-const BOSS_RIFFS = [[0, 0, 3, 6, 5], [0, 1, 0, 7, 3], [0, -2, 3, 5, 6], [1, 3, 7, 6, 0]];
+// Each phrase pairs a bass root and chord third with its hit-gated lead line.
+const BOSS_HARMONY = [
+  [40, 3, [76, 79, 83, 86, 88]],
+  [36, 4, [79, 81, 76, 84, 83]],
+  [38, 4, [78, 81, 86, 88, 90]],
+  [47, 4, [78, 81, 83, 87, 88]],
+];
 const soundtrack = {
   bus: null,
   guitar: null,
@@ -216,7 +233,8 @@ const soundtrack = {
   stage: 0,
   formBar: -1,
   nextStepAt: 0,
-  lastBossBeat: -1,
+  lastBossBackingStep: -1,
+  lastBossLead: -1,
 };
 
 function ensureAudio() {
@@ -283,7 +301,10 @@ function playSound(name) {
     tone(300, 0.1, { endFrequency: 650, volume: 0.04 });
     tone(520, 0.08, { delay: 0.07, volume: 0.025 });
   }
-  if (name === "tongue") tone(170, 0.09, { endFrequency: 85, type: "sawtooth", volume: 0.035 });
+  if (name === "tail") {
+    tone(153, 0.12, { endFrequency: 57, type: "triangle", volume: 0.047 });
+    noise(0.062, 0.022);
+  }
   if (name === "spit") tone(680, 0.12, { endFrequency: 240, volume: 0.035 });
   if (name === "hat") {
     tone(320, 0.18, { endFrequency: 760, volume: 0.025 });
@@ -301,6 +322,15 @@ function playSound(name) {
   if (name === "hurt") {
     tone(95, 0.18, { endFrequency: 48, type: "sawtooth", volume: 0.05 });
     noise(0.08, 0.02);
+  }
+  if (name === "bossMiss") {
+    tone(196, 0.13, { endFrequency: 65, type: "square", volume: 0.042 });
+    tone(147, 0.19, { delay: 0.045, endFrequency: 53, type: "triangle", volume: 0.055 });
+    noise(0.06, 0.026);
+  }
+  if (name === "gate") {
+    tone(116, 0.29, { endFrequency: 43, type: "triangle", volume: 0.06 });
+    noise(0.16, 0.023);
   }
   if (name === "pickup") {
     tone(520, 0.08, { volume: 0.035 });
@@ -324,7 +354,8 @@ function stopSoundtrack() {
   soundtrack.counterGuitar = null;
   soundtrack.leadGuitar = null;
   soundtrack.hatFilter = null;
-  soundtrack.lastBossBeat = -1;
+  soundtrack.lastBossBackingStep = -1;
+  soundtrack.lastBossLead = -1;
 }
 
 function resetSoundtrack() {
@@ -525,24 +556,59 @@ function playLevelMusicStep(at) {
   }
 }
 
+function playBossBackingStep(index, at) {
+  const phraseStep = index - BOSS_COUNT_IN_BEATS * 4;
+  const phraseLength = BOSS_PHRASE_BEATS * 4;
+  const phrase = Math.max(0, Math.floor(phraseStep / phraseLength));
+  const offset = phraseStep < 0 ? index : phraseStep % phraseLength;
+  const tick = offset % 16;
+  const [root, third] = BOSS_HARMONY[phrase % BOSS_HARMONY.length];
+  const cue = phraseStep >= 0 && offset % 4 === 0 && offset / 4 < BOSS_TARGET_BEATS;
+
+  if ([0, 7, 8, 11].includes(tick)) musicKick(at, tick === 0 ? 0.113 : 0.083);
+  if (tick === 4 || tick === 12) musicSnare(at, 0.073);
+  if (tick % 2 === 0 || tick === 15) musicNoise(at, 0.037, 0.044, soundtrack.hatFilter);
+  if (tick % 2 === 0) musicNote(root - 12 + (tick === 6 || tick === 14 ? 7 : 0), at, 0.17, 0.084);
+  if ([0, 3, 8, 10, 14].includes(tick)) guitarChord(root, at, tick === 0 ? 0.24 : 0.079, tick === 0);
+  if (tick === 0) {
+    playMusicPad(root, at, 1.48);
+    tone(midiFrequency(root + 12 + third), 1.48, {
+      at, type: "sine", volume: 0.034, attack: 0.14, output: soundtrack.bus,
+    });
+  }
+  if (cue) musicNote(root + 12, at, 0.065, 0.051, "triangle");
+}
+
 function playBossMusic(now, audioNow) {
-  for (const note of state.boss.notes) {
-    const delay = (note.hitAt - now) / 1000;
+  const boss = state.boss;
+  const elapsed = now - boss.startedAt;
+  const firstStep = Math.max(0, soundtrack.lastBossBackingStep + 1, Math.ceil((elapsed - 35) / BOSS_STEP_MS));
+  const lastStep = Math.floor((elapsed + SCORE_LOOKAHEAD * 1000) / BOSS_STEP_MS);
+  for (let index = firstStep; index <= lastStep; index += 1) {
+    const delay = (index * BOSS_STEP_MS - elapsed) / 1000;
+    playBossBackingStep(index, audioNow + Math.max(0.005, delay));
+    soundtrack.lastBossBackingStep = index;
+  }
+
+  for (const note of boss.notes) {
+    if (!note.hit || note.beatIndex <= soundtrack.lastBossLead) continue;
+    const delay = (note.leadAt - now) / 1000;
     if (delay > SCORE_LOOKAHEAD) break;
-    if (delay < -0.035 || note.beatIndex <= soundtrack.lastBossBeat) continue;
-    soundtrack.lastBossBeat = note.beatIndex;
+    if (delay < -0.035) continue;
+    soundtrack.lastBossLead = note.beatIndex;
     const at = audioNow + Math.max(0.005, delay);
-    const phrase = Math.floor(note.beatIndex / 8);
-    const step = note.beatIndex % 8;
-    const midi = RIFF_ROOT + BOSS_RIFFS[phrase % BOSS_RIFFS.length][step];
-    guitarChord(midi, at, step === 4 ? 0.28 : 0.16, true);
-    musicNote(midi + 24, at, 0.096, 0.053, "square");
-    if (step === 4) {
-      playMusicPad(midi, at, 0.68);
-      musicNote(midi + (phrase % 2 ? 19 : 12), at, 0.33, 0.068, "sawtooth", soundtrack.counterGuitar);
+    const phrase = Math.floor(note.beatIndex / BOSS_PHRASE_BEATS);
+    const step = note.beatIndex % BOSS_PHRASE_BEATS;
+    const line = BOSS_HARMONY[phrase % BOSS_HARMONY.length][2];
+    const midi = line[step];
+    tone(midiFrequency(midi), 0.19, {
+      at, type: "sawtooth", volume: 0.118, bend: note.perfect ? 0.7 : 0, output: soundtrack.leadGuitar,
+    });
+    musicNote(midi - 12, at, 0.16, 0.063, "triangle", soundtrack.counterGuitar);
+    if (note.perfect) {
+      musicNote(line[Math.min(step + 1, line.length - 1)], at + BOSS_STEP_MS / 1000,
+        0.14, 0.065, "sawtooth", soundtrack.leadGuitar);
     }
-    if (step % 2 === 0) musicKick(at, 0.118);
-    else musicSnare(at, 0.084);
   }
 }
 
@@ -560,7 +626,8 @@ function updateSoundtrack(now) {
     soundtrack.furthestX = Math.max(soundtrack.furthestX, player.x);
   }
   const paused = !state.running && (ui.pause.open || (controlsEditing && wasRunningBeforeControlEdit));
-  if (!soundtrack.enabled || (!state.running && !paused) || document.hidden || audioContext?.state !== "running") {
+  const bossEnding = state.mode === "boss" && state.boss?.defeated && now < state.boss.musicEndsAt;
+  if (!soundtrack.enabled || (!state.running && !paused && !bossEnding) || document.hidden || audioContext?.state !== "running") {
     stopSoundtrack();
     return;
   }
@@ -579,8 +646,7 @@ function updateSoundtrack(now) {
     if (mode === "boss-pause") soundtrack.pauseStep = 0;
     if (mode === "boss") {
       for (const note of state.boss.notes) {
-        if (note.hitAt < now) soundtrack.lastBossBeat = note.beatIndex;
-        else break;
+        if (note.hit && note.leadAt < now) soundtrack.lastBossLead = note.beatIndex;
       }
     }
   } else if (soundtrack.gainTarget !== gain) {
@@ -648,60 +714,33 @@ function readCampaignProgress() {
     return {
       started: false,
       prologueCompleted: false,
-      unlockedLevel: 0,
       ...JSON.parse(localStorage.getItem(CAMPAIGN_KEY) || "{}"),
     };
   } catch {
-    return { started: false, prologueCompleted: false, unlockedLevel: 0 };
+    return { started: false, prologueCompleted: false };
   }
 }
 
 function writeCampaignProgress(progress) {
   state.campaign = progress;
   localStorage.setItem(CAMPAIGN_KEY, JSON.stringify(progress));
-  updateLevelSelect();
 }
 
 function completePrologue() {
   writeCampaignProgress({
     ...state.campaign,
     prologueCompleted: true,
-    unlockedLevel: Math.max(state.campaign.unlockedLevel || 0, 1),
   });
-}
-
-function updateLevelSelect() {
-  const prologueDone = !!state.campaign.prologueCompleted;
-  ui.prologueStatus.textContent = prologueDone
-    ? "Пройдено · можно перепройти"
-    : "Тренировка механик";
-  ui.levelOneButton.disabled = !prologueDone;
-  ui.levelOneButton.classList.toggle("is-unlocked", prologueDone);
-  ui.levelOneStatus.textContent = prologueDone
-    ? "Открыто · болванка следующего этапа"
-    : "Откроется после пролога";
 }
 
 function showStartScreen() {
   state.running = false;
   state.openingAt = null;
-  clearInputState();
-  updateLevelSelect();
+  resetWorld(false);
   ui.hud.hidden = true;
   ui.story.classList.add("is-hidden");
-  ui.levelSelect.classList.add("is-hidden");
   ui.start.classList.remove("is-launching");
   ui.start.classList.remove("is-hidden");
-}
-
-function showLevelSelect() {
-  state.running = false;
-  clearInputState();
-  updateLevelSelect();
-  ui.hud.hidden = true;
-  ui.story.classList.add("is-hidden");
-  ui.start.classList.add("is-hidden");
-  ui.levelSelect.classList.remove("is-hidden");
 }
 
 function startNewGame() {
@@ -709,7 +748,6 @@ function startNewGame() {
   writeCampaignProgress({
     started: true,
     prologueCompleted: false,
-    unlockedLevel: 0,
   });
   startPrologue(!ui.start.classList.contains("is-hidden") && !reducedMotionQuery?.matches);
 }
@@ -725,7 +763,6 @@ function startCampaignPrologue() {
 function startPrologue(animate = false) {
   ensureAudio();
   ui.story.classList.add("is-hidden");
-  ui.levelSelect.classList.add("is-hidden");
   resetWorld(false);
   if (animate) {
     state.running = false;
@@ -743,16 +780,6 @@ function finishPrologueStart(now) {
   ui.hud.hidden = false;
   state.running = true;
   state.lastTime = now;
-}
-
-function showComingSoonLevel() {
-  state.message = "УРОВЕНЬ ОТКРЫТ · БОЛВАНКА СЛЕДУЮЩЕГО ЭТАПА";
-  state.messageUntil = performance.now() + 2200;
-  ui.levelSelect.classList.add("is-hidden");
-  ui.hud.hidden = false;
-  resetWorld(false);
-  state.running = false;
-  draw(performance.now());
 }
 
 function controlId(button) {
@@ -861,6 +888,7 @@ function resetEnemyCombatState(enemy, now) {
   enemy.burstShotsLeft = 0;
   enemy.burstNextShotAt = 0;
   enemy.dashUntil = 0;
+  enemy.dashDirection = enemy.facing;
   enemy.warningUntil = 0;
   enemy.attackUntil = 0;
 }
@@ -915,6 +943,8 @@ function createEnemy(plan) {
     maxHp: plan.hp,
     vx: 0,
     vy: 0,
+    facing: plan.behavior === "dash" ? -1 : 1,
+    dashDirection: -1,
     grounded: true,
     alive: true,
     nextAttack: 0,
@@ -947,8 +977,11 @@ function resetWorld(useCheckpoint = true) {
   clearInputState();
   resetSoundtrack();
   const now = performance.now();
-  state.hintIndex = -1;
+  state.hintPractice.clear();
+  state.hintShown = null;
   state.hintSince = 0;
+  state.message = "";
+  state.messageUntil = 0;
   ui.hint.hidden = true;
   const save = useCheckpoint
     ? state.runCheckpoint
@@ -986,7 +1019,8 @@ function resetWorld(useCheckpoint = true) {
   state.particles = [];
   state.hat = null;
   state.doorOpen = false;
-  state.doorOpenAt = 0;
+  state.doorSlide = null;
+  state.bossEntry = null;
   state.mode = "level";
   state.boss = null;
   state.lastTime = now;
@@ -1013,6 +1047,7 @@ function pressInput(code, repeat = false) {
     else if (state.running && !ui.defeat.open) pauseGame();
     return;
   }
+  if (state.bossEntry) return;
 
   if ((code === "KeyS" || code === "ArrowDown") && state.running) {
     if (repeat) return;
@@ -1033,7 +1068,7 @@ function pressInput(code, repeat = false) {
   if (!state.running) return;
   if (code === "KeyJ") {
     if (!player.grounded && downHeld()) startSlam();
-    else tongueAttack();
+    else tailAttack();
   }
   if (code === "KeyL") spitAttack();
   if (code === "KeyK") throwHat();
@@ -1062,16 +1097,17 @@ function attackReady() {
   return performance.now() >= player.lockedUntil && player.hp > 0;
 }
 
-function tongueAttack() {
+function tailAttack() {
   if (!attackReady()) return;
-  playSound("tongue");
+  playSound("tail");
   const now = performance.now();
-  player.lockedUntil = now + 190;
+  markHintPractice("tail", now);
+  player.lockedUntil = now + TAIL_ATTACK_DURATION;
   state.attacks.push({
-    kind: "tongue",
+    kind: "tail",
     direction: player.facing,
     age: 0,
-    duration: 190,
+    duration: TAIL_ATTACK_DURATION,
     hit: new Set(),
   });
 }
@@ -1080,9 +1116,10 @@ function beaverMouth(actor, direction) {
   return { x: actor.x + actor.w / 2 + direction * 18, y: actor.y + (actor.crouching ? 38 : 46) };
 }
 
-function tongueStrike(actor, attack, blockAtDoor = true) {
+function tailStrike(actor, attack, blockAtDoor = true) {
   const { direction, age, duration } = attack;
-  const { x, y } = beaverMouth(actor, direction);
+  const x = actor.x + actor.w / 2 + direction * 18;
+  const y = actor.y + (actor.crouching ? 38 : 46);
   let reach = 89 * clamp(Math.min(age / 65, (duration - age) / 55), 0, 1);
   if (blockAtDoor && !state.doorOpen) {
     for (const door of obstacles) {
@@ -1099,6 +1136,7 @@ function spitAttack() {
   playSound("spit");
   player.ammo -= 1;
   const now = performance.now();
+  markHintPractice("spit", now);
   player.lockedUntil = now + 190;
   player.spitUntil = now + 145;
   const { x: originX, y: originY } = beaverMouth(player, player.facing);
@@ -1134,7 +1172,7 @@ function findSpitTarget(originX, originY, direction) {
     const dx = targetX - originX;
     const dy = targetY - originY;
     if (Math.sign(dx) !== direction || Math.abs(dx) > 680 || Math.abs(dy) > 256) continue;
-    if (obstacles.some((obstacle) => lineIntersectsRect(originX, originY, targetX, targetY, obstacle))) continue;
+    if (!state.doorOpen && obstacles.some((obstacle) => lineIntersectsRect(originX, originY, targetX, targetY, obstacle))) continue;
     const score = Math.abs(dx) + Math.abs(dy) * 2.4;
     if (score < bestScore) {
       best = enemy;
@@ -1152,12 +1190,13 @@ function startSlam() {
 }
 
 function mobileSlamAttack() {
-  if (!state.running || player.grounded || player.slam) return;
+  if (!state.running || state.mode !== "level" || state.bossEntry || player.grounded || player.slam) return;
   startSlam();
 }
 
 function finishSlam() {
   const now = performance.now();
+  markHintPractice("slam", now);
   player.slam = false;
   player.lockedUntil = now + 260;
   playSound("slam");
@@ -1175,7 +1214,9 @@ function finishSlam() {
 function throwHat() {
   if (!attackReady() || state.hat) return;
   playSound("hat");
-  player.throwUntil = performance.now() + 180;
+  const now = performance.now();
+  markHintPractice("hat", now);
+  player.throwUntil = now + 180;
   const originX = player.x + player.w / 2 + player.facing * 28;
   const originY = hatRestY();
   state.hat = {
@@ -1200,6 +1241,11 @@ function update(dt, now) {
     updateParticles(dt);
     return;
   }
+  if (state.bossEntry) {
+    updateBossEntry(dt, now);
+    return;
+  }
+  updateGateSlide(dt, now);
   if (now < state.respawnUntil) {
     stabilizeActors();
   }
@@ -1211,41 +1257,97 @@ function update(dt, now) {
   updateHat(dt);
   updateEnemyAreas(dt, now);
   updateParticles(dt);
-  updateCheckpoint(now);
-  if (state.runCheckpoint.checkpoint === "boss" && player.x >= BOSS_TRIGGER_X) {
-    startBossBattle(now);
+  updateCheckpoint();
+  const centerX = player.x + player.w / 2;
+  if (state.running && state.runCheckpoint.checkpoint === "boss" && player.grounded && centerX >= BOSS_ENTRANCE.x + 12) {
+    beginBossEntry();
   }
   const targetX = clamp(player.x - W * 0.36, 0, WORLD_W - W);
   state.cameraX += (targetX - state.cameraX) * (1 - Math.exp(-dt * 7));
 }
 
+function markHintPractice(action, now) {
+  state.hintPractice.set(action, now);
+}
+
+function activeLevelHint(now) {
+  const atGate = player.x + player.w >= obstacles[0].x - 55 && player.x < obstacles[0].x;
+  for (const hint of instructions) {
+    const target = hint.target && state.enemies.find((enemy) => enemy.gatekeeper && enemy.behavior === hint.target);
+    if (target && !target.alive) continue;
+    const blockedByHeavy = hint.action === "slam" && atGate &&
+      !state.enemies.some((enemy) => enemy.gatekeeper && enemy.behavior === "turret" && enemy.alive);
+    if (!blockedByHeavy && (player.x < hint.from || player.x >= hint.to)) continue;
+    const usedAt = state.hintPractice.get(hint.action);
+    if (usedAt === undefined) return hint;
+    if (target && now - usedAt >= HINT_RETRY_DELAY) return hint;
+  }
+  return null;
+}
+
 function updateContextHint(now) {
-  if (!state.running || state.mode !== "level") {
+  if (!state.running || state.bossEntry) {
     ui.hint.hidden = true;
+    state.hintShown = null;
     return;
   }
-  let index = state.hintIndex;
-  while (instructions[index + 1]?.[0] <= player.x) index += 1;
-  if (index !== state.hintIndex) {
-    state.hintIndex = index;
+  const boss = state.mode === "boss" ? state.boss : null;
+  const hint = boss
+    ? (boss.lastHitAt === null || boss.missStreak >= 2 ? bossHint : null)
+    : activeLevelHint(now);
+  if (hint !== state.hintShown) {
+    state.hintShown = hint;
     state.hintSince = now;
   }
-  const elapsed = now - state.hintSince;
-  if (index < 0 || elapsed >= HINT_DURATION || (state.message && now < state.messageUntil)) {
+  if (!hint || (boss?.reveal && now - boss.startedAt < 300)) {
     ui.hint.hidden = true;
     return;
   }
-  const [, title, keysText, touchText] = instructions[index];
-  const text = mobileLandscapeQuery?.matches ? touchText : keysText;
+  const keycaps = mobileLandscapeQuery?.matches && hint.touchKeys ? hint.touchKeys : hint.keys;
+  showContextHint(now - state.hintSince, hint.title, keycaps, boss ? bossHeroPose(boss, now).actor : player);
+}
+
+function showContextHint(elapsed, title, keycaps, actor) {
   if (ui.hintTitle.textContent !== title) ui.hintTitle.textContent = title;
-  if (ui.hintText.textContent !== text) ui.hintText.textContent = text;
+  if (state.hintKeycaps !== keycaps) {
+    state.hintKeycaps = keycaps;
+    ui.hintKeys.replaceChildren(...keycaps.map((label) => {
+      const key = document.createElement(["+", "·"].includes(label) ? "span" : "kbd");
+      key.textContent = label;
+      return key;
+    }));
+  }
   ui.hint.hidden = false;
   ui.hint.style.opacity = reducedMotionQuery?.matches
     ? 1
-    : Math.min(1, (elapsed + 20) / 160, (HINT_DURATION - elapsed) / 350);
+    : Math.min(1, (elapsed + 20) / 160);
+  positionContextHint(actor);
+}
+
+function positionContextHint(actor) {
+  const bounds = canvas.getBoundingClientRect();
+  const hudBottom = ui.hud.getBoundingClientRect().bottom;
+  const scaleX = bounds.width / W;
+  const scaleY = bounds.height / H;
+  const worldY = state.mode === "level" && mobileLandscapeQuery?.matches ? MOBILE_WORLD_Y : 0;
+  const viewX = state.mode === "level" ? state.cameraX : 0;
+  const heroX = bounds.left + (actor.x - viewX + actor.w * 0.22) * scaleX;
+  const heroY = bounds.top + (actor.y + worldY) * scaleY;
+  if (heroY < bounds.top - actor.h * scaleY || heroY > bounds.bottom) {
+    ui.hint.hidden = true;
+    return;
+  }
+  const width = ui.hint.offsetWidth;
+  const height = ui.hint.offsetHeight;
+  const minX = bounds.left + 8;
+  const minY = Math.max(bounds.top + 8, hudBottom + 6);
+  const left = Math.round(clamp(heroX - width, minX, Math.max(minX, bounds.right - width - 8)));
+  const top = Math.round(clamp(heroY - height - 8, minY, Math.max(minY, bounds.bottom - height - 8)));
+  ui.hint.style.transform = `translate3d(${left}px, ${top}px, 0)`;
 }
 
 function updatePlayer(dt, now) {
+  const previousX = player.x;
   if (!player.slam) {
     const left = keys.has("KeyA") || keys.has("ArrowLeft");
     const right = keys.has("KeyD") || keys.has("ArrowRight");
@@ -1263,6 +1365,7 @@ function updatePlayer(dt, now) {
     const blockedByLowCeiling = player.crouching && !canStandHere(player.x, player.y);
     if (jumpPressed && player.jumpsUsed < 2 && !blockedByLowCeiling) {
       setCrouching(false);
+      if (player.jumpsUsed === 1) markHintPractice("doubleJump", now);
       playSound(player.jumpsUsed === 0 ? "jump" : "doubleJump");
       player.vy = player.jumpsUsed === 0 ? -570 : -520;
       player.grounded = false;
@@ -1274,6 +1377,10 @@ function updatePlayer(dt, now) {
   player.vy += 1450 * dt;
   player.vy = Math.min(player.vy, 820);
   moveBody(player, dt);
+  const passage = lowCeilings[0];
+  if (player.crouching && player.x > previousX && player.x + player.w > passage.x && player.x < passage.x + passage.w) {
+    markHintPractice("crawl", now);
+  }
   if (player.grounded) player.jumpsUsed = 0;
 
   if (player.slam && player.grounded) finishSlam();
@@ -1400,6 +1507,34 @@ function updateEnemyBurst(enemy, now) {
   enemy.burstNextShotAt = now + SHOOTER_BURST_RULES.shotGap;
 }
 
+function updateSprinter(enemy, active, distance, sameLane, meleeRange, dt, now) {
+  const { triggerRange, walkSpeed, windup, dashSpeed, dashDuration, cooldown, meleeCooldown, meleeDamage } = DASH_ENEMY_RULES;
+  const gap = Math.abs(distance);
+  if (active && sameLane && gap < triggerRange && now >= enemy.nextAttack) {
+    enemy.facing = gap > 12 ? Math.sign(distance) : enemy.facing;
+    enemy.dashDirection = enemy.facing;
+    enemy.warningUntil = now + windup;
+    enemy.dashUntil = enemy.warningUntil + dashDuration;
+    enemy.nextAttack = enemy.dashUntil + cooldown;
+  }
+  if (now < enemy.warningUntil) {
+    enemy.vx = 0;
+  } else if (now < enemy.dashUntil) {
+    enemy.vx = enemy.dashDirection * dashSpeed;
+  } else if (active && gap > meleeRange) {
+    enemy.facing = Math.sign(distance);
+    enemy.vx = enemy.facing * walkSpeed;
+  } else {
+    enemy.vx = active ? 0 : approach(enemy.vx, 0, 700 * dt);
+    if (active && sameLane && gap <= meleeRange && now >= enemy.nextAttack) {
+      if (gap > 12) enemy.facing = Math.sign(distance);
+      enemy.nextAttack = now + meleeCooldown;
+      enemy.attackUntil = now + 180;
+      damagePlayer(meleeDamage, now);
+    }
+  }
+}
+
 function updateEnemies(dt, now) {
   for (const enemy of state.enemies) {
     if (!enemy.alive) continue;
@@ -1474,29 +1609,14 @@ function updateEnemies(dt, now) {
           enemy.nextAttack = now + 2600;
         }
       }
+    } else if (enemy.behavior === "dash") {
+      updateSprinter(enemy, active, distance, sameLane, meleeRange, dt, now);
     } else if (active) {
-      if (
-        enemy.behavior === "dash" &&
-        sameLane &&
-        Math.abs(distance) < DASH_ENEMY_RULES.triggerRange &&
-        now >= enemy.nextAttack
-      ) {
-        enemy.warningUntil = now + DASH_ENEMY_RULES.windup;
-        enemy.dashUntil = enemy.warningUntil + DASH_ENEMY_RULES.dashDuration;
-        enemy.nextAttack = enemy.dashUntil + DASH_ENEMY_RULES.cooldown;
-      }
-      if (enemy.behavior === "dash" && now < enemy.warningUntil) {
-        enemy.vx = 0;
-      } else if (enemy.behavior === "dash" && now < enemy.dashUntil) {
-        enemy.vx = Math.sign(distance) * 430;
-      } else {
-        const speed = enemy.behavior === "dash" ? DASH_ENEMY_RULES.walkSpeed : 88;
-        enemy.vx = Math.abs(distance) > meleeRange ? Math.sign(distance) * speed : 0;
-      }
+      enemy.vx = Math.abs(distance) > meleeRange ? Math.sign(distance) * 88 : 0;
       if (sameLane && Math.abs(distance) <= meleeRange && now >= enemy.nextAttack) {
-        enemy.nextAttack = now + (enemy.behavior === "dash" ? DASH_ENEMY_RULES.meleeCooldown : 1120);
+        enemy.nextAttack = now + 1120;
         enemy.attackUntil = now + 180;
-        damagePlayer(enemy.behavior === "dash" ? DASH_ENEMY_RULES.meleeDamage : 12, now);
+        damagePlayer(12, now);
       }
     } else {
       enemy.vx = approach(enemy.vx, 0, 700 * dt);
@@ -1527,8 +1647,8 @@ function updateAttacks(dt) {
   const now = performance.now();
   for (const attack of state.attacks) {
     attack.age += dt * 1000;
-    if (attack.kind === "tongue") {
-      const { x, y, reach } = tongueStrike(player, attack);
+    if (attack.kind === "tail") {
+      const { x, y, reach } = tailStrike(player, attack);
       if (reach <= 0) continue;
       const box = {
         x: attack.direction > 0 ? x : x - reach,
@@ -1536,7 +1656,7 @@ function updateAttacks(dt) {
         w: reach,
         h: 28,
       };
-      hitEnemies(box, attack, 1, "tongue", attack.direction, now);
+      hitEnemies(box, attack, 1, "tail", attack.direction, now);
     } else {
       const radius = 105 * Math.min(1, attack.age / 90);
       const box = { x: attack.x - radius, y: attack.y - 46, w: radius * 2, h: 92 };
@@ -1717,6 +1837,9 @@ function damageEnemy(enemy, amount, attackKind, direction, now) {
   enemy.passive = false;
   soundtrack.landedHit = true;
   enemy.hp -= amount;
+  if (enemy.gatekeeper && (attackKind === "slam" || attackKind === "hat")) {
+    markHintPractice(attackKind, now);
+  }
   playSound("enemyHit");
   enemy.hitUntil = now + 100;
   enemy.vx = direction * 210;
@@ -1724,7 +1847,7 @@ function damageEnemy(enemy, amount, attackKind, direction, now) {
   if (enemy.hp <= 0) {
     enemy.alive = false;
     playSound("enemyDown");
-    if (enemy.gatekeeper) tryOpenDoor(now);
+    if (enemy.gatekeeper) tryOpenDoor();
     spawnDust(enemy.x + enemy.w / 2, enemy.y + enemy.h / 2, 12, 1.4);
     if (enemy.dropsHealth) {
       state.pickups.push({
@@ -1743,27 +1866,23 @@ function damageEnemy(enemy, amount, attackKind, direction, now) {
   }
 }
 
-function tryOpenDoor(now) {
-  if (state.doorOpen) return;
-  const remaining = state.enemies.find((enemy) => enemy.gatekeeper && enemy.alive);
-  if (remaining) {
-    state.message = remaining.behavior === "heavy"
-      ? "ДВЕРЬ ЗАКРЫТА · ПОБЕДИ ТЯЖЕЛОВЕСА"
-      : "ДВЕРЬ ЗАКРЫТА · ОСТАЛАСЬ ЦЕЛЬ ЗА ДВЕРЬЮ";
-    state.messageUntil = now + 2800;
-    return;
-  }
+function tryOpenDoor() {
+  if (state.doorSlide !== null) return;
+  if (state.enemies.some((enemy) => enemy.gatekeeper && enemy.alive)) return;
+  state.doorSlide = 0;
+  playSound("gate");
+}
 
+function updateGateSlide(dt, now) {
+  if (state.doorSlide === null || state.doorOpen) return;
+  state.doorSlide = Math.min(1, state.doorSlide + dt * 1000 / GATE_SLIDE_MS);
+  if (state.doorSlide < 1) return;
   state.doorOpen = true;
-  state.doorOpenAt = now;
   for (const enemy of state.enemies) {
     if (!enemy.alive || enemy.behavior !== "dash") continue;
-    resetEnemyCombatState(enemy, state.doorOpenAt);
+    resetEnemyCombatState(enemy, now);
     enemy.passive = false;
   }
-  state.message = "ОБЕ ЦЕЛИ ПОВЕРЖЕНЫ · ДВЕРЬ ОТКРЫТА";
-  state.messageUntil = state.doorOpenAt + 1700;
-  playSound("checkpoint");
   spawnDust(obstacles[0].x + obstacles[0].w / 2, GROUND - 20, 18, 1.5);
 }
 
@@ -1781,16 +1900,35 @@ function damagePlayer(amount, now) {
   }
 }
 
-function updateCheckpoint(now) {
+function updateCheckpoint() {
   if (state.runCheckpoint.checkpoint === "boss" || player.x < 4800) return;
   state.runCheckpoint = { checkpoint: "boss", x: 4800 };
   writeSave({ checkpoint: "boss", x: 4800 });
   player.hp = Math.max(player.hp, 70);
   player.ammo = 3;
-  state.message = "ЧЕКПОИНТ СОХРАНЁН · ЗДЕСЬ НАЧНЁТСЯ БОСС";
   playSound("checkpoint");
-  state.messageUntil = now + 1800;
   updateHud();
+}
+
+function beginBossEntry() {
+  const targetX = BOSS_ENTRANCE.x + (BOSS_ENTRANCE.w - player.w) / 2;
+  state.bossEntry = { elapsed: 0, fromX: player.x, targetX, hatOn: !state.hat };
+  state.message = "";
+  player.vx = 0;
+  player.vy = 0;
+  player.slam = false;
+  setCrouching(false);
+  player.facing = Math.sign(targetX - player.x) || 1;
+  clearInputState();
+  playSound("gate");
+}
+
+function updateBossEntry(dt, now) {
+  const entry = state.bossEntry;
+  entry.elapsed += dt * 1000;
+  const distance = clamp(entry.elapsed / (BOSS_ENTRY_MS * 0.53), 0, 1);
+  player.x = entry.fromX + (entry.targetX - entry.fromX) * distance;
+  if (entry.elapsed >= BOSS_ENTRY_MS) startBossBattle(now, true);
 }
 
 function createBossState(now) {
@@ -1799,27 +1937,34 @@ function createBossState(now) {
     maxHp: 120,
     startedAt: now,
     pausedAt: null,
-    nextBeatAt: now + 1200,
+    nextBeatAt: now + BOSS_COUNT_IN_BEATS * BOSS_BEAT_MS,
     beatIndex: 0,
     notes: [],
     combo: 0,
     lastGrade: "",
     gradeUntil: 0,
     hitFlashUntil: 0,
-    attackUntil: 0,
+    lastHitAt: null,
+    lastHitDamage: 0,
+    lastMissAt: null,
+    missStreak: 0,
+    reveal: false,
     defeated: false,
   };
 }
 
-function startBossBattle(now = performance.now()) {
+function startBossBattle(now = performance.now(), reveal = false) {
   stopSoundtrack();
   state.mode = "boss";
   state.boss = createBossState(now);
+  state.boss.reveal = reveal;
+  state.bossEntry = null;
   state.attacks = [];
   state.projectiles = [];
   state.enemyProjectiles = [];
   state.enemyAreas = [];
   state.pickups = [];
+  state.particles = [];
   state.hat = null;
   state.cameraX = 0;
   clearInputState();
@@ -1829,8 +1974,8 @@ function startBossBattle(now = performance.now()) {
   player.slam = false;
   setCrouching(false);
   player.hp = Math.max(player.hp, 70);
-  state.message = "БОСС · ПОПАДАЙ В РИТМ НА J";
-  state.messageUntil = now + 1600;
+  state.message = "";
+  state.messageUntil = 0;
   state.running = true;
   state.lastTime = now;
   updateHud();
@@ -1849,10 +1994,15 @@ function syncBossTimeline(now) {
   boss.pausedAt = null;
   boss.startedAt += delay;
   boss.nextBeatAt += delay;
-  for (const note of boss.notes) note.hitAt += delay;
-  for (const field of ["gradeUntil", "hitFlashUntil", "attackUntil"]) {
+  for (const note of boss.notes) {
+    note.hitAt += delay;
+    if (note.hit) note.leadAt += delay;
+  }
+  for (const field of ["gradeUntil", "hitFlashUntil"]) {
     if (boss[field]) boss[field] += delay;
   }
+  if (boss.lastHitAt !== null) boss.lastHitAt += delay;
+  if (boss.lastMissAt !== null) boss.lastMissAt += delay;
   if (state.message) state.messageUntil += delay;
 }
 
@@ -1860,8 +2010,8 @@ function updateBoss(dt, now) {
   const boss = state.boss;
   if (!boss || boss.defeated) return;
   while (now + BOSS_NOTE_TRAVEL >= boss.nextBeatAt) {
-    const patternStep = boss.beatIndex % 8;
-    if (patternStep < 5) {
+    const patternStep = boss.beatIndex % BOSS_PHRASE_BEATS;
+    if (patternStep < BOSS_TARGET_BEATS) {
       boss.notes.push({
         hitAt: boss.nextBeatAt,
         beatIndex: boss.beatIndex,
@@ -1869,18 +2019,15 @@ function updateBoss(dt, now) {
         missed: false,
       });
     }
-    boss.nextBeatAt += patternStep === 4 ? 820 : 360;
+    boss.nextBeatAt += BOSS_BEAT_MS;
     boss.beatIndex += 1;
   }
 
   for (const note of boss.notes) {
     if (!note.hit && !note.missed && now - note.hitAt > BOSS_HIT_WINDOW) {
       note.missed = true;
-      boss.combo = 0;
-      boss.lastGrade = "MISS";
-      boss.gradeUntil = now + 520;
-      boss.attackUntil = now + 220;
-      damageBossPlayer(8, now);
+      missBossBeat(8, "МИМО", now);
+      if (!state.running) break;
     }
   }
   boss.notes = boss.notes.filter((note) => now - note.hitAt < 420);
@@ -1901,28 +2048,44 @@ function bossHit(now = performance.now()) {
     }
   }
   if (!best || bestDelta > BOSS_HIT_WINDOW) {
-    boss.combo = 0;
-    boss.lastGrade = "РАНО";
-    boss.gradeUntil = now + 420;
-    damageBossPlayer(3, now);
+    missBossBeat(3, "НЕ В ТАКТ", now);
     return;
   }
   best.hit = true;
   boss.combo += 1;
+  boss.missStreak = 0;
   const perfect = bestDelta <= 70;
+  best.perfect = perfect;
+  best.leadAt = best.hitAt + Math.max(0, Math.ceil((now - best.hitAt) / BOSS_STEP_MS)) * BOSS_STEP_MS;
   const damage = perfect ? 6 + Math.min(5, Math.floor(boss.combo / 4)) : 4;
   boss.hp = Math.max(0, boss.hp - damage);
+  boss.lastHitAt = now;
+  boss.lastHitDamage = damage;
   boss.hitFlashUntil = now + 120;
-  boss.lastGrade = perfect ? "PERFECT" : "HIT";
+  boss.lastGrade = perfect ? "ТОЧНО" : "В ТАКТ";
   boss.gradeUntil = now + 520;
-  playSound("tongue");
-  if (boss.hp <= 0) winBoss(now);
+  spawnDirectorHit(damage);
+  playSound("tail");
+  updateSoundtrack(now);
+  if (boss.hp <= 0) winBoss(now, best.leadAt);
 }
 
-function damageBossPlayer(amount, now) {
+function missBossBeat(amount, grade, now) {
+  const boss = state.boss;
+  boss.combo = 0;
+  boss.missStreak += 1;
+  boss.lastMissAt = now;
+  boss.lastGrade = grade;
+  boss.gradeUntil = now + 520;
   player.hp = Math.max(0, player.hp - amount);
-  player.invulnerableUntil = now + 180;
-  playSound("hurt");
+  playSound("bossMiss");
+  const { x, y, w } = bossHeroBounds();
+  for (let i = 0; i < 7; i += 1) {
+    state.particles.push({
+      x: x + w - 20, y: y + 32, vx: random(-165, 115), vy: random(-150, -30),
+      life: 220, maxLife: 220, size: i % 2 ? 4 : 8, color: i % 2 ? "#f5b88b" : "#df695c",
+    });
+  }
   updateHud();
   if (player.hp <= 0) {
     state.running = false;
@@ -1930,13 +2093,14 @@ function damageBossPlayer(amount, now) {
   }
 }
 
-function winBoss(now) {
+function winBoss(now, leadAt = now) {
   const boss = state.boss;
   boss.defeated = true;
-  boss.lastGrade = "БOСС ПОВЕРЖЕН";
+  boss.musicEndsAt = leadAt + 280;
+  boss.lastGrade = "БОСС ПОВЕРЖЁН";
   boss.gradeUntil = now + 2400;
   completePrologue();
-  state.message = "ПРОЛОГ ПРОЙДЕН · ПОРТАЛ ОТКРЫТ";
+  state.message = "ПРОЛОГ ПРОЙДЕН";
   state.messageUntil = now + 2400;
   state.running = false;
   playSound("checkpoint");
@@ -1954,6 +2118,23 @@ function spawnDust(x, y, count, power) {
       maxLife: 420,
       size: random(3, 7),
       color: i % 3 === 0 ? "#f0d06c" : "#c9bf9e",
+    });
+  }
+}
+
+function spawnDirectorHit(damage) {
+  const colors = ["#8f293f", "#bd3749", "#ee5e58"];
+  for (let i = 0; i < 6 + damage; i += 1) {
+    const life = random(185, 415);
+    state.particles.push({
+      x: DIRECTOR_X - 58 + random(-5, 9),
+      y: DIRECTOR_FLOOR - 100 + random(-10, 7),
+      vx: random(-165, 92),
+      vy: random(-122, 18),
+      life,
+      maxLife: life,
+      size: i % 4 === 0 ? 6 : 3,
+      color: colors[i % colors.length],
     });
   }
 }
@@ -2001,11 +2182,13 @@ function draw(now) {
     drawEnemies(now);
     ctx.globalAlpha = 1;
   }
-  drawPlayer(now);
+  if (state.bossEntry) drawEnteringPlayer();
+  else drawPlayer(now);
   drawAttacks();
   drawHat(now);
   ctx.restore();
 
+  if (state.bossEntry) drawSceneFade((state.bossEntry.elapsed / BOSS_ENTRY_MS - 0.58) / 0.42);
   if (!onTitle && state.message && now < state.messageUntil) {
     ctx.fillStyle = "rgba(10,10,12,.9)";
     ctx.fillRect(W / 2 - 260, 92, 520, 44);
@@ -2018,39 +2201,34 @@ function draw(now) {
   }
 }
 
+function drawSceneFade(amount) {
+  sceneryRect(ctx, `rgba(13,15,23,${clamp(amount, 0, 1)})`, 0, 0, W, H);
+}
+
+function drawEnteringPlayer() {
+  const { elapsed, hatOn } = state.bossEntry;
+  const progress = elapsed / BOSS_ENTRY_MS;
+  ctx.save();
+  if (progress >= 0.53) {
+    const door = BOSS_ENTRANCE;
+    ctx.beginPath();
+    ctx.rect(door.x + 8, door.y + 8, door.w - 16, door.h - 8);
+    ctx.clip();
+    ctx.globalAlpha = 1 - clamp((progress - 0.53) / 0.36, 0, 1);
+  }
+  drawBeaver(player, progress < 0.53 ? (Math.floor(elapsed / 90) % 2 ? "stepA" : "stepB") : "idle", false, hatOn);
+  ctx.restore();
+}
+
 function drawBoss(now) {
   const boss = state.boss || createBossState(now);
   now = boss.pausedAt ?? now;
   drawTowerArena();
 
-  const bossCx = W - 200;
-  const bossCy = 306 + Math.sin(now / 180) * 4;
-  ctx.fillStyle = "#101012";
-  ctx.beginPath();
-  ctx.arc(bossCx, bossCy, 58, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = now < boss.hitFlashUntil ? "#ffffff" : "#f1e6c5";
-  ctx.lineWidth = 6;
-  ctx.stroke();
-  ctx.fillStyle = "#f1e6c5";
-  ctx.beginPath();
-  ctx.arc(bossCx - 18, bossCy - 18, 18, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#08090a";
-  ctx.font = "bold 24px monospace";
-  ctx.textAlign = "center";
-  ctx.fillText("O", bossCx - 18, bossCy - 10);
-  ctx.fillStyle = "#090909";
-  ctx.fillRect(bossCx - 24, bossCy + 24, 48, 7);
-  if (now < boss.attackUntil) {
-    ctx.strokeStyle = "#e75c49";
-    ctx.lineWidth = 8;
-    ctx.beginPath();
-    ctx.arc(bossCx, bossCy, 78, 0, Math.PI * 2);
-    ctx.stroke();
-  }
+  drawDirector(boss, now);
+  drawParticles();
 
-  drawPlayerAvatar(185, 326, now);
+  drawPlayerAvatar(boss, now);
 
   ctx.fillStyle = "rgba(10,10,12,.85)";
   ctx.fillRect(90, 64, W - 180, 36);
@@ -2061,19 +2239,19 @@ function drawBoss(now) {
   ctx.fillStyle = "#f4ecd5";
   ctx.font = "bold 17px monospace";
   ctx.textAlign = "center";
-  ctx.fillText("БОСС: БАШНЯ ЗИМНЕЙ МАМБЫ", W / 2, 89);
+  ctx.fillText("БОСС: КОРПОРАТИВНЫЙ ГИГАНТ", W / 2, 89);
 
   const lineX = 250;
   const laneY = 450;
-  ctx.strokeStyle = "#f0d06c";
-  ctx.lineWidth = 4;
+  const missed = !boss.defeated && boss.lastMissAt !== null && boss.lastMissAt >= (boss.lastHitAt ?? -Infinity);
+  const reacting = missed && now - boss.lastMissAt < 260;
+  const pulse = danceBeat(boss, now).pulse;
+  ctx.strokeStyle = reacting ? "#ff7865" : "#f0d06c";
+  ctx.lineWidth = reacting ? 7 : 3 + pulse * 3;
   ctx.beginPath();
   ctx.moveTo(lineX, laneY - 42);
   ctx.lineTo(lineX, laneY + 42);
   ctx.stroke();
-  ctx.fillStyle = "#f4ecd5";
-  ctx.font = "bold 15px monospace";
-  ctx.fillText("ЖМИ J В ЛИНИЮ", lineX, laneY - 58);
 
   ctx.strokeStyle = "#625b49";
   ctx.lineWidth = 2;
@@ -2085,8 +2263,21 @@ function drawBoss(now) {
   for (const note of boss.notes) {
     if (note.hit) continue;
     const x = lineX + (note.hitAt - now) * 0.34;
+    if (note.missed) {
+      if (now - note.hitAt < BOSS_HIT_WINDOW + 135) {
+        ctx.strokeStyle = "#ff7865";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(lineX - 13, laneY - 13);
+        ctx.lineTo(lineX + 13, laneY + 13);
+        ctx.moveTo(lineX + 13, laneY - 13);
+        ctx.lineTo(lineX - 13, laneY + 13);
+        ctx.stroke();
+      }
+      continue;
+    }
     if (x < lineX - 60 || x > W + 40) continue;
-    ctx.fillStyle = note.missed ? "#3b2222" : "#d74742";
+    ctx.fillStyle = "#d74742";
     ctx.beginPath();
     ctx.arc(x, laneY, 17, 0, Math.PI * 2);
     ctx.fill();
@@ -2096,7 +2287,7 @@ function drawBoss(now) {
   }
 
   if (boss.gradeUntil > now) {
-    ctx.fillStyle = boss.lastGrade === "MISS" || boss.lastGrade === "РАНО" ? "#e75c49" : "#f0d06c";
+    ctx.fillStyle = missed ? "#ff7865" : "#f0d06c";
     ctx.font = "bold 30px monospace";
     ctx.fillText(boss.lastGrade, W / 2, 140);
   }
@@ -2113,17 +2304,50 @@ function drawBoss(now) {
     ctx.font = "bold 17px monospace";
     ctx.fillText(state.message, W / 2, 136);
   }
+  if (boss.reveal && now - boss.startedAt < 300) drawSceneFade(1 - (now - boss.startedAt) / 300);
 }
 
-function drawPlayerAvatar(centerX, centerY, now) {
+function bossHeroBounds() {
   const { w, h } = BEAVER_STANDING;
-  const actor = { x: centerX - w / 2, y: centerY + 54 - h, w, facing: 1 };
-  const hit = now < state.boss?.hitFlashUntil;
-  drawBeaver(actor, hit ? "throw" : "idle", hit, true);
-  if (hit) {
-    const { x, y } = beaverMouth(actor, actor.facing);
-    drawTongue({ x, y, reach: (state.boss.hitFlashUntil - now) * 0.38, direction: 1 });
+  return { x: BOSS_HERO_X - w / 2, y: DIRECTOR_FLOOR - h, w, h, facing: 1 };
+}
+
+function danceBeat(boss, now) {
+  const beat = Math.max(0, (now - boss.startedAt) / BOSS_BEAT_MS);
+  const index = Math.floor(beat);
+  const phase = beat - index;
+  return { index, phase, side: index % 2 ? -1 : 1, pulse: Math.sin(phase * Math.PI) };
+}
+
+function bossHeroPose(boss, now) {
+  const actor = bossHeroBounds();
+  const beat = danceBeat(boss, now);
+  const hitAge = now - (boss.lastHitAt ?? -Infinity);
+  const missAge = now - (boss.lastMissAt ?? -Infinity);
+  const motion = reducedMotionQuery?.matches ? 0.3 : 1;
+  if (missAge < hitAge && missAge < 350) {
+    const impact = 1 - missAge / 350;
+    actor.x -= Math.round(32 * impact * motion / 4) * 4;
+    const h = BEAVER_CROUCHING.h;
+    actor.y = DIRECTOR_FLOOR - h - Math.round(Math.sin(impact * Math.PI) * 8 * motion);
+    actor.h = h;
+    actor.crouching = true;
+    return { actor, pose: missAge < 140 ? "stepB" : "stepA", hurt: missAge < 135 };
   }
+  const flourish = Math.min(3, boss.combo);
+  actor.x += Math.round(beat.side * (8 + 4 * flourish) * beat.pulse * motion / 4) * 4;
+  actor.y -= Math.round((4 + 4 * flourish) * beat.pulse * motion / 4) * 4;
+  const tail = hitAge < TAIL_ATTACK_DURATION && hitAge < missAge ? hitAge : null;
+  const pose = flourish >= 2 && beat.index % 4 === 3 && beat.phase < 0.62 ? "air" : beat.side > 0 ? "stepA" : "stepB";
+  return { actor, pose, tail };
+}
+
+function drawPlayerAvatar(boss, now) {
+  const { actor, pose, tail, hurt } = bossHeroPose(boss, now);
+  sceneryRect(ctx, "#272a38", actor.x + 6, DIRECTOR_FLOOR - 1, actor.w - 12, 4);
+  if (tail !== null && tail !== undefined) {
+    drawBeaverTailAttack(actor, { direction: 1, age: tail, duration: TAIL_ATTACK_DURATION }, true, false);
+  } else drawBeaver(actor, pose, false, true, hurt ? BEAVER_PALETTE.o : undefined);
 }
 
 const SCENERY_PIXEL = 4;
@@ -2359,12 +2583,30 @@ function drawTowerExterior() {
   sceneryRect(ctx, "#4e515c", entrance, passageTop + 43, foundation.w, 7);
   sceneryRect(ctx, "#333742", entrance + foundation.w, 360, WORLD_W - entrance - foundation.w, GROUND - 360);
   sceneryRect(ctx, "#766675", entrance + foundation.w, 360, WORLD_W - entrance - foundation.w, 7);
-  sceneryRect(ctx, "#ba885d", 4850, 390, 70, 8);
-  sceneryRect(ctx, "#ba885d", 4850, 390, 8, 80);
-  sceneryRect(ctx, "#ba885d", 4912, 390, 8, 80);
-  sceneryRect(ctx, "#262d38", 4858, 398, 54, 72);
-  sceneryRect(ctx, "#efbb80", 4865, 405, 40, 4);
-  sceneryRect(ctx, "#766d7b", 4880, 412, 4, 56);
+  drawBossEntrance();
+}
+
+function drawBossEntrance() {
+  const { x, y, w, h } = BOSS_ENTRANCE;
+  const slide = clamp((state.bossEntry?.elapsed ?? 0) / 180, 0, 1);
+  const inside = w - 16;
+  const height = h - 8;
+  sceneryRect(ctx, "#131722", x + 8, y + 8, inside, height);
+  sceneryRect(ctx, "#343a4a", x + 12, y + 12, 4, height - 12);
+  sceneryRect(ctx, "#595060", x + 8, GROUND - 5, inside, 5);
+  const panel = Math.round(inside / 2 * (1 - slide));
+  if (panel > 0) {
+    sceneryRect(ctx, "#3f4757", x + 8, y + 8, panel, height);
+    sceneryRect(ctx, "#333b4a", x + w - 8 - panel, y + 8, panel, height);
+    if (panel >= 8) {
+      sceneryRect(ctx, "#79808d", x + 8 + panel - 4, y + 11, 4, height - 11);
+      sceneryRect(ctx, "#79717b", x + w - 8 - panel, y + 11, 4, height - 11);
+    }
+  }
+  sceneryRect(ctx, "#ba885d", x, y, w, 8);
+  sceneryRect(ctx, "#ba885d", x, y, 8, h);
+  sceneryRect(ctx, "#946b56", x + w - 8, y, 8, h);
+  sceneryRect(ctx, "#efbb80", x + (w - 32) / 2, y + 2, 32, 4);
 }
 
 function drawBackground(viewX, viewWidth) {
@@ -2401,23 +2643,29 @@ function drawPlatforms(left, viewWidth) {
 
 function drawObstacles() {
   for (const { x, y, w, h } of obstacles) {
-    const openProgress = state.doorOpen
-      ? Math.min(1, (performance.now() - state.doorOpenAt) / 450)
-      : 0;
-    const height = Math.round(h * (1 - openProgress));
-    if (height <= 1) continue;
-    sceneryRect(ctx, "#333b4b", x, y, w, height);
-    sceneryRect(ctx, "#87919c", x, y, 4, height);
-    sceneryRect(ctx, "#252b38", x + w - 5, y, 5, height);
-    for (let row = y + 8; row + 4 < y + height; row += 20) {
+    sceneryRect(ctx, "#292d3a", x - 5, GROUND, w + 10, 5);
+    if (state.doorOpen) continue;
+    const progress = state.doorSlide ?? 0;
+    const drop = Math.round(h * progress * (2 - progress));
+    const top = y + drop;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    sceneryRect(ctx, "#333b4b", x, top, w, h);
+    sceneryRect(ctx, "#d39a67", x, top, w, 7);
+    sceneryRect(ctx, "#87919c", x, top + 7, 4, h - 7);
+    sceneryRect(ctx, "#252b38", x + w - 5, top + 7, 5, h - 7);
+    for (let row = top + 16; row + 4 < y + h; row += 20) {
       sceneryRect(ctx, "#626b7a", x + 6, row, w - 12, 4);
     }
-    if (height > 18) {
-      sceneryRect(ctx, "#d39a67", x + 5, y + height - 12, w - 10, 8);
+    if (h - drop > 18) {
+      sceneryRect(ctx, "#d39a67", x + 5, top + h - 12, w - 10, 8);
       for (let bolt = x + 8; bolt + 4 < x + w - 5; bolt += 10) {
-        sceneryRect(ctx, "#514853", bolt, y + height - 12, 4, 8);
+        sceneryRect(ctx, "#514853", bolt, top + h - 12, 4, 8);
       }
     }
+    ctx.restore();
   }
 }
 
@@ -2537,6 +2785,121 @@ function drawPixelSprite(sprite, pose, x, y, flip, flashColor, paint = ctx) {
   }
 }
 
+const DIRECTOR_PALETTE = {
+  h: "#272837", a: "#434655", l: "#b1ca78", m: "#7fa558", g: "#4c7351", e: "#ede7bf", n: "#f6e5ad",
+  d: "#252d40", s: "#374663", j: "#4d6283", v: "#71879e", c: "#aaa99c", w: "#eee2ca", k: "#d0a365",
+  t: "#b84655", r: "#76364d", q: "#191c2b", b: "#65526a", R: "#983449",
+};
+const DIRECTOR_ROWS = [
+    "...........###########............",
+    "..........#hhahhhhhhhh#...........",
+    "..........#hahhhhhhhhh#...........",
+    ".........#hh#lmmgghhh#............",
+    ".........#h#llmmggmhh#............",
+    ".........##l###mg#mh#.............",
+    "........#llm#emggg#hh#............",
+    "........#lmmmmggggg#h#............",
+    ".......#lmmmgggggggh#.............",
+    "........#m##mmmgmgg##.............",
+    ".........##ne#mmggg##.............",
+    ".........#mgggggggg#..............",
+    "..........##mmmmggg##.............",
+    "........####ggmmg#####............",
+    ".....####jjj#ggm#jjj####..........",
+    "...###jjjvj#cwww#jvjjj###.........",
+    "..##sjjjjjsj#cwrtw#jsjjjjjs##.....",
+    ".##jjjssjjjsj#wttw#jsjjjjsjj##....",
+    "##jjjsdjjjjssj#tr#jssjjjjsjjj##...",
+    "#vjjjsdjjsjsjv#tr#vjsjsjjsdjjj#...",
+    "#jjjsddjssjsjv#tr#vjsjssjsdjjj#...",
+    "#jjjd#jjssjsv#tr#vsjsjjjs#sjjj#...",
+    "#jjd#djjsjsvs#tr#svjsjjjd#dsjj#...",
+    "#jsd#djjssjvs#rt#svjssjjd#dssj#...",
+    "#wcd#djjjjsvs###svjjssjd#dcww#....",
+    "#llg#dsjssjsvssvjsjjsjd#ggll#.....",
+    "#lmmg#dssjjsvsdjssjjsd#gmmlg#.....",
+    "#lmgd##dssjjsjdsjssjd##ggmgg#.....",
+    ".####..#dsssd#k#dsssd#..####......",
+    "......#djjjsd###djjjsd#...........",
+    "......#djjssd#.#djjjsd#...........",
+    "......#djjssd#.#djsssd#...........",
+    ".....#djjsdd#...#djjjsd#..........",
+    ".....#djssdd#...#djsssd#..........",
+    ".....#djsddd#...#dssddd#..........",
+    "...###dddddd#...#dddddd##.........",
+    "..#aaaaahddd#...#ddhaaaaa##.......",
+    "..###########...###########.......",
+];
+
+function damagedDirectorRows(marks) {
+  const damaged = DIRECTOR_ROWS.map((row) => row.split(""));
+  for (const [x, y, ink] of marks) {
+    for (let i = 0; i < ink.length; i += 1) {
+      if (damaged[y][x + i] !== ".") damaged[y][x + i] = ink[i];
+    }
+  }
+  return damaged.map((row) => row.join(""));
+}
+
+const DIRECTOR_SCARS = [[13, 7, "bb"], [15, 8, "b"], [5, 19, "qqj"], [4, 20, "qR"],
+  [18, 19, "Rd"], [18, 20, "q"], [24, 23, "qj"], [2, 26, "b"]];
+const directorWardrobe = {
+  fresh: DIRECTOR_ROWS,
+  scuffed: damagedDirectorRows(DIRECTOR_SCARS),
+  ragged: damagedDirectorRows([...DIRECTOR_SCARS, [10, 5, "Rb"], [9, 6, "bm"], [12, 9, "Rb"],
+    [10, 10, "Rn"], [22, 17, "qdj"], [22, 18, "qRd"], [21, 19, "Rqq"], [24, 20, "dRR"],
+    [15, 21, "qr"], [15, 22, "qq"], [8, 24, "gRd"], [7, 25, "gmq"], [8, 26, "gRq"],
+    [19, 30, "Rd"], [18, 31, "q"]]),
+};
+
+function directorDanceRows(rows, side) {
+  return rows.map((row, y) => {
+    const padded = "..." + row + "...";
+    if (side === 0 || y < 29) return padded;
+    const stride = Math.min(2, Math.floor((y - 28) / 3));
+    const split = 18;
+    const left = padded.slice(0, split);
+    const right = padded.slice(split);
+    if (stride === 0) return padded;
+    const pad = ".".repeat(stride);
+    return side > 0
+      ? pad + left.slice(0, -stride) + right.slice(stride) + pad
+      : left.slice(stride) + pad + pad + right.slice(0, -stride);
+  });
+}
+
+const directorFrames = {};
+for (const [look, rows] of Object.entries(directorWardrobe)) {
+  directorFrames[look] = directorDanceRows(rows, 0);
+  directorFrames[look + "StepA"] = directorDanceRows(rows, 1);
+  directorFrames[look + "StepB"] = directorDanceRows(rows, -1);
+}
+const DIRECTOR = pixelSprite(DIRECTOR_PALETTE, directorFrames, 5);
+
+function directorAppearance(boss) {
+  const health = boss.hp / boss.maxHp;
+  return health <= 0.33 ? "ragged" : health <= 0.68 ? "scuffed" : "fresh";
+}
+
+function drawDirector(boss, now) {
+  const beat = danceBeat(boss, now);
+  const hitAge = now - (boss.lastHitAt ?? -Infinity);
+  const missAge = now - (boss.lastMissAt ?? -Infinity);
+  const motion = reducedMotionQuery?.matches ? 0.3 : 1;
+  const recoiling = hitAge < missAge && hitAge < 285;
+  const striking = missAge < hitAge && missAge < 270;
+  const sway = -beat.side * beat.pulse * 17;
+  const recoil = recoiling ? (1 - hitAge / 285) * (18 + boss.lastHitDamage + Math.sin(hitAge / 18) * 12) : 0;
+  const lunge = striking ? -Math.sin(Math.PI * missAge / 270) * 42 : 0;
+  const dx = Math.round((sway + recoil + lunge) * motion / 5) * 5;
+  const hop = Math.round((beat.pulse * 9 + recoil * 0.3) * motion / 5) * 5;
+  const pose = striking ? "StepB" : recoiling ? "StepA" : beat.side > 0 ? "StepB" : "StepA";
+  sceneryRect(ctx, "#272a38", DIRECTOR_X - 58 + dx, DIRECTOR_FLOOR - 1, 120, 4);
+  drawPixelSprite(DIRECTOR, directorAppearance(boss) + pose, DIRECTOR_X - DIRECTOR.w / 2 + dx,
+    DIRECTOR_FLOOR - DIRECTOR.h - hop, false,
+    now < boss.hitFlashUntil - 70 ? DIRECTOR_PALETTE.l : undefined);
+}
+
 const BEAVER_PALETTE = {
   o: "#be6839", h: "#eb9a58", d: "#8b442e", s: "#582c2c",
   t: "#fff0ce", n: "#452830", k: "#34303b", b: "#ad754b", l: "#e5c68a",
@@ -2601,6 +2964,29 @@ function beaverSprite(poses, hatless, mouth, mouthRow) {
   return pixelSprite(BEAVER_PALETTE, frames);
 }
 
+const BEAVER_STANDING_SPIN = withPixelRows(BEAVER_STANDING_ROWS, 6, [
+  ".....#hhodddo#....",
+  "....#hhooooood#...",
+  "....#hooooodood#..",
+  "....#hooooddodd#..",
+  "....#hdooddod##...",
+  "...#hhoooddod#....",
+  "..#hohoooddod#....",
+  "..#oo#oooddood#...",
+  "..#oo#ddoddoos#...",
+  "...#sdddoood##....",
+  "..#####od#ooh#....",
+  "....##########....",
+]);
+const BEAVER_CROUCH_SPIN = withPixelRows(BEAVER_CROUCH_ROWS, 5, [
+  ".....#hhooodd#....",
+  "....#hooooddod#...",
+  "...#hoooodoodd#...",
+  "...#hoodooddod#...",
+  "..#oo#sdddoos#....",
+  "...############...",
+]);
+
 const BEAVER_STANDING = beaverSprite({
   idle: BEAVER_STANDING_ROWS,
   stepA: withPixelRows(BEAVER_STANDING_ROWS, 13, [".#s#ddoohhoos#....","#sds#ddooooso#....","#dsds#dddddd##....",".#######so#ooh#...","......#####..####."]),
@@ -2610,6 +2996,21 @@ const BEAVER_STANDING = beaverSprite({
     "..#ddooohh#ohh#...",
     ".#s#ddoohh#hh##...",
     "#sds#ddoooh##.....",
+  ]),
+  windup: withPixelRows(BEAVER_STANDING_ROWS, 13, [
+    "....#ddoohhoos#...",
+    "...#ddooohhos#....",
+    "...#sdddooos##....",
+    "..#####doo#oh#....",
+    "......########....",
+  ]),
+  spin: BEAVER_STANDING_SPIN,
+  spinRecover: withPixelRows(BEAVER_STANDING_SPIN, 13, [
+    "...#hhoooddos#....",
+  "...#dddooood##....",
+  "..#sdddoddoo#.....",
+  "..####d#ooh##.....",
+  "...#########......",
   ]),
 }, BEAVER_HATLESS_ROWS, ["....#doooohhoo##n#","....#ddooohhhh###.","...#dooohhott#####"], 9);
 
@@ -2622,6 +3023,18 @@ const BEAVER_CROUCHING = beaverSprite({
   stepB: withPixelRows(BEAVER_CROUCH_ROWS, 9, [
     "#sdss#dddohhhtt#..",
     "###########..###..",
+  ]),
+  windup: withPixelRows(BEAVER_CROUCH_ROWS, 6, [
+    "....##doohhho##...",
+    "...#ddoohhoo##n#..",
+    "...#ddoooohhho##..",
+    "...#s#dddohhtt#...",
+    "....############..",
+  ]),
+  spin: BEAVER_CROUCH_SPIN,
+  spinRecover: withPixelRows(BEAVER_CROUCH_SPIN, 9, [
+    "..#oo#dddodos#....",
+  "..############....",
   ]),
 }, BEAVER_LOW_HATLESS_ROWS, ["..#sdddoohhoo##n#.",".#sdsoooohhhho###.","#sdss#dddoot######"], 7);
 
@@ -2651,23 +3064,25 @@ const player = {
   dropThroughUntil: 0,
 };
 
-function drawBeaver(actor, pose, open, hatOn) {
+function drawBeaver(actor, pose, open, hatOn, flashColor) {
   const sprite = actor.crouching ? BEAVER_CROUCHING : BEAVER_STANDING;
   const frame = pose + (open ? "Open" : "") + (hatOn ? "" : "Bare");
-  drawPixelSprite(sprite, frame, actor.x, actor.y, actor.facing < 0);
+  drawPixelSprite(sprite, frame, actor.x, actor.y, actor.facing < 0, flashColor);
 }
 
 function drawPlayer(now) {
   if (now < player.invulnerableUntil && Math.floor(now / 70) % 2 === 0) return;
-  const tongue = state.attacks.find((attack) => attack.kind === "tongue");
+  const tail = state.attacks.find((attack) => attack.kind === "tail");
+  if (tail) {
+    drawBeaverTailAttack(player, tail, !state.hat);
+    return;
+  }
   const slamImpact = state.attacks.some((attack) => attack.kind === "slam" && attack.age < 110);
   let pose = "idle";
   if (!player.crouching && now < player.throwUntil) pose = "throw";
   else if (!player.crouching && (!player.grounded || slamImpact)) pose = "air";
   else if (Math.abs(player.vx) > 25) pose = Math.floor(now / (player.crouching ? 140 : 95)) % 2 ? "stepA" : "stepB";
-  const actor = tongue ? { ...player, facing: tongue.direction } : player;
-  drawBeaver(actor, pose, !!tongue || now < player.spitUntil, !state.hat);
-  if (tongue) drawTongue(tongueStrike(actor, tongue));
+  drawBeaver(player, pose, now < player.spitUntil, !state.hat);
 }
 
 const ENEMY_ART = {
@@ -2858,7 +3273,7 @@ function drawEnemies(now) {
     const color = art.palette[art.accent];
     const warning = now < enemy.warningUntil;
     const flash = now < enemy.hitUntil;
-    const flip = !enemy.passive && (Math.abs(enemy.vx) > 20 && enemy.grounded && !flash
+    const flip = enemy.kind === "sprinter" ? enemy.facing < 0 : !enemy.passive && (Math.abs(enemy.vx) > 20 && enemy.grounded && !flash
       ? enemy.vx < 0
       : player.x + player.w / 2 < enemy.x + enemy.w / 2);
     drawPixelSprite(sprite, enemyPose(enemy, now), enemy.x, enemy.y, flip, flash ? color : undefined);
@@ -2876,18 +3291,34 @@ function drawEnemies(now) {
   }
 }
 
-function drawTongue({ x, y, reach, direction }) {
-  const width = Math.round(reach);
-  if (width < 2) return;
-  const left = Math.round(direction > 0 ? x : x - reach);
-  const top = Math.round(y) - 4;
-  ctx.fillStyle = "#452830";
-  ctx.fillRect(left, top, width, 8);
-  if (width < 5) return;
-  ctx.fillStyle = "#de4748";
-  ctx.fillRect(left + 2, top + 2, width - 4, 4);
-  ctx.fillStyle = "#f58c76";
-  ctx.fillRect(left + 2, top + 2, width - 4, 2);
+function drawBeaverTailAttack(actor, attack, hatOn, blockAtDoor = true) {
+  const { x, y, reach, direction } = tailStrike(actor, attack, blockAtDoor);
+  const sprite = actor.crouching ? BEAVER_CROUCHING : BEAVER_STANDING;
+  const pixel = sprite.pixel;
+  const bodyX = Math.round(actor.x);
+  const bodyY = Math.round(actor.y);
+  const rootX = bodyX + actor.w / 2 + direction * pixel * 4;
+  const rootY = bodyY + Math.floor((y - actor.y) / pixel) * pixel;
+  const columns = reach > 0 ? Math.max(0, Math.floor((reach + direction * (x - rootX)) / pixel)) : 0;
+  const swing = attack.age < 55 ? -pixel : attack.age > 115 ? pixel : 0;
+  const paddle = [2, 2, 3, 3, 4, 5, 6, 7, 7, 7, 7, 6, 5, 4, 3, 2];
+  for (let column = 0; column < columns; column += 1) {
+    const profile = Math.min(paddle.length - 1, Math.floor(column * paddle.length / columns));
+    const height = Math.min(paddle[profile], Math.floor((columns + 2) / 2));
+    const tip = column === columns - 1;
+    const cells = tip ? Math.min(2, height) : height;
+    const left = direction > 0 ? rootX + column * pixel : rootX - (column + 1) * pixel;
+    const center = rootY + (column > 1 ? swing : 0);
+    const top = Math.min(bodyY + sprite.h - cells * pixel, center - Math.floor(cells / 2) * pixel);
+    sceneryRect(ctx, "#181319", left, top, pixel, cells * pixel);
+    if (cells > 2) {
+      sceneryRect(ctx, BEAVER_PALETTE.s, left, top + pixel, pixel, (cells - 2) * pixel);
+      if (cells >= 5) sceneryRect(ctx, BEAVER_PALETTE.d, left, top + pixel, pixel, 2 * pixel);
+    }
+  }
+  const turned = attack.age >= 15 && attack.age < 182;
+  const pose = !turned ? "windup" : attack.age < 115 ? "spin" : "spinRecover";
+  drawBeaver({ ...actor, facing: turned ? -direction : direction }, pose, false, hatOn);
 }
 
 function drawAttacks() {
@@ -3046,6 +3477,7 @@ function frame(time) {
     } else {
       update(dt, time);
     }
+    if (!state.running && state.mode === "boss" && state.boss?.defeated) updateParticles(dt);
   }
   updateSoundtrack(time);
   updateContextHint(time);
@@ -3081,8 +3513,6 @@ function resumeGame() {
 document.getElementById("newGameButton").addEventListener("click", startNewGame);
 document.getElementById("storyContinueButton").addEventListener("click", startNewGame);
 document.getElementById("storyBackButton").addEventListener("click", showStartScreen);
-document.getElementById("prologueLevelButton").addEventListener("click", startCampaignPrologue);
-document.getElementById("levelOneButton").addEventListener("click", showComingSoonLevel);
 document.getElementById("gameFullscreenButton").addEventListener("click", toggleFullscreen);
 document.getElementById("pauseButton").addEventListener("click", pauseGame);
 document.getElementById("controlsSettingsButton").addEventListener("click", startControlEdit);
@@ -3111,10 +3541,11 @@ document.getElementById("victoryRestartButton").addEventListener("click", () => 
   ui.victory.close();
   startCampaignPrologue();
 });
-document.getElementById("victoryLevelSelectButton").addEventListener("click", () => {
+function finishVictory() {
   ui.victory.close();
-  showLevelSelect();
-});
+  showStartScreen();
+}
+document.getElementById("victoryMenuButton").addEventListener("click", finishVictory);
 
 function bindTouchActivation(id, handler) {
   const element = document.getElementById(id);
@@ -3128,8 +3559,6 @@ function bindTouchActivation(id, handler) {
 bindTouchActivation("newGameButton", startNewGame);
 bindTouchActivation("storyContinueButton", startNewGame);
 bindTouchActivation("storyBackButton", showStartScreen);
-bindTouchActivation("prologueLevelButton", startCampaignPrologue);
-bindTouchActivation("levelOneButton", showComingSoonLevel);
 bindTouchActivation("gameFullscreenButton", toggleFullscreen);
 bindTouchActivation("pauseButton", pauseGame);
 bindTouchActivation("controlsSettingsButton", startControlEdit);
@@ -3158,10 +3587,7 @@ bindTouchActivation("victoryRestartButton", () => {
   if (ui.victory.open) ui.victory.close();
   startCampaignPrologue();
 });
-bindTouchActivation("victoryLevelSelectButton", () => {
-  if (ui.victory.open) ui.victory.close();
-  showLevelSelect();
-});
+bindTouchActivation("victoryMenuButton", finishVictory);
 
 document.querySelectorAll(".touch-button").forEach((button) => {
   const code = button.dataset.code;
@@ -3248,7 +3674,6 @@ document.addEventListener("visibilitychange", () => {
 applyControlLayout();
 initializeMusicSetting();
 resetWorld(false);
-updateLevelSelect();
 drawStartWordmark();
 draw(performance.now());
 requestAnimationFrame(frame);

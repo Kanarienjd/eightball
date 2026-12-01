@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>Кибер-бобёр 2</title>
-    <link rel="stylesheet" href="./styles.css?v=5aab0adca3ed">
+    <link rel="stylesheet" href="./styles.css?v=21d773d6827">
   </head>
   <body>
     <main id="game-root" aria-label="Кибер-бобёр 2">
@@ -46,40 +46,6 @@
       </div>
     </section>
 
-    <section class="level-select is-hidden" id="levelSelect" aria-label="Выбор уровней">
-      <div class="level-select-content">
-        <p class="eyebrow">Карта порталов</p>
-        <h2>Выбор уровней</h2>
-        <div class="level-grid">
-          <button class="level-card is-unlocked" id="prologueLevelButton">
-            <span class="level-kicker">Пролог</span>
-            <strong>Бильярдная</strong>
-            <small id="prologueStatus">Тренировка механик</small>
-          </button>
-          <button class="level-card" id="levelOneButton" disabled>
-            <span class="level-kicker">Уровень 1</span>
-            <strong>Жёлтый зал</strong>
-            <small id="levelOneStatus">Откроется после пролога</small>
-          </button>
-          <button class="level-card" disabled>
-            <span class="level-kicker">Уровень 2</span>
-            <strong>Серый город</strong>
-            <small>Закрыто</small>
-          </button>
-          <button class="level-card" disabled>
-            <span class="level-kicker">Уровень 3</span>
-            <strong>Красная пустыня</strong>
-            <small>Закрыто</small>
-          </button>
-          <button class="level-card final-card" disabled>
-            <span class="level-kicker">Финал</span>
-            <strong>Логово белого шара</strong>
-            <small>Закрыто</small>
-          </button>
-        </div>
-      </div>
-    </section>
-
     <div class="hud" id="hud" hidden>
       <div class="meter">
         <span>HP</span>
@@ -96,8 +62,8 @@
     </div>
 
     <aside class="game-hint" id="gameHint" role="status" hidden>
+      <div class="game-hint-keys" id="gameHintKeys"></div>
       <strong id="gameHintTitle"></strong>
-      <span id="gameHintText"></span>
     </aside>
 
     <div class="mobile-controls" id="mobileControls" aria-label="Сенсорное управление">
@@ -109,7 +75,7 @@
         <button class="touch-button utility-button jump-button" data-code="ArrowUp" aria-label="Прыжок">
           <span class="control-icon">↑</span><span class="control-label">Прыжок</span>
         </button>
-        <button class="touch-button primary-action-button tongue-button" data-code="KeyJ">
+        <button class="touch-button primary-action-button tail-button" data-code="KeyJ">
           <span class="control-icon">J</span><span class="control-label">Удар</span>
         </button>
         <button class="touch-button utility-button crouch-button" data-code="ArrowDown" aria-label="Присесть или спрыгнуть">
@@ -159,13 +125,13 @@
 
     <dialog id="victoryDialog">
       <h2 id="victoryTitle">Пролог пройден</h2>
-      <p id="victoryText">Портал открыт. Следующий кино-уровень появился на карте.</p>
+      <p id="victoryText">Корпоративный гигант повержен.</p>
       <div class="dialog-actions">
-        <button class="primary" id="victoryLevelSelectButton">Выбор уровней</button>
+        <button class="primary" id="victoryMenuButton">В меню</button>
         <button id="victoryRestartButton">Пройти пролог заново</button>
       </div>
     </dialog>
 
-    <script src="./game.js?v=5aab0adca3ed"></script>
+    <script src="./game.js?v=21d773d6827"></script>
   </body>
 </html>
