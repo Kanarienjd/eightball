@@ -3,11 +3,11 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <title>Кибер-бобёр 2</title>
-    <link rel="stylesheet" href="./styles.css?v=21d773d6827">
+    <title>Кибербобёр 2</title>
+    <link rel="stylesheet" href="./styles.css">
   </head>
   <body>
-    <main id="game-root" aria-label="Кибер-бобёр 2">
+    <main id="game-root" aria-label="Кибербобёр 2">
       <canvas id="game" width="960" height="540"></canvas>
     </main>
 
@@ -15,7 +15,7 @@
       <div class="start-content">
         <h1 class="start-title" id="gameTitle">
           <canvas id="startWordmark" width="80" height="14" aria-hidden="true"></canvas>
-          <span class="screen-reader-copy">Кибер-бобёр 2</span>
+          <span class="screen-reader-copy">Кибербобёр 2</span>
         </h1>
         <button class="start-button" id="newGameButton">Новая игра</button>
       </div>
@@ -52,10 +52,8 @@
         <div class="bar"><i id="healthBar"></i></div>
         <b id="healthText">100</b>
       </div>
-      <div class="status">
-        <span id="checkpointText">Пролог: окраина города</span>
-        <span id="ammoText">Плевки: 3</span>
-      </div>
+      <div class="status" id="levelLabel">Пролог</div>
+      <div class="ammo-meter">Выстрелы: <b id="ammoText">3</b></div>
       <button class="icon-button" id="pauseButton" title="Пауза" aria-label="Пауза">Ⅱ</button>
       <button class="icon-button" id="controlsSettingsButton" title="Настроить управление" aria-label="Настроить управление">⚙</button>
       <button class="icon-button" id="gameFullscreenButton" title="Полноэкранный режим" aria-label="Полноэкранный режим">⛶</button>
@@ -72,23 +70,23 @@
         <button class="touch-button move-button" data-code="ArrowRight" aria-label="Движение вправо">→</button>
       </div>
       <div class="action-controls">
-        <button class="touch-button utility-button jump-button" data-code="ArrowUp" aria-label="Прыжок">
-          <span class="control-icon">↑</span><span class="control-label">Прыжок</span>
+        <button class="touch-button utility-button jump-button" id="touchJump" data-code="ArrowUp">
+          <span class="control-icon">↑</span><span class="control-label"></span>
         </button>
-        <button class="touch-button primary-action-button tail-button" data-code="KeyJ">
-          <span class="control-icon">J</span><span class="control-label">Удар</span>
+        <button class="touch-button primary-action-button tail-button" id="touchTail" data-code="KeyJ">
+          <span class="control-icon">J</span><span class="control-label"></span>
         </button>
-        <button class="touch-button utility-button crouch-button" data-code="ArrowDown" aria-label="Присесть или спрыгнуть">
-          <span class="control-icon">↓</span><span class="control-label">Присесть</span>
+        <button class="touch-button utility-button crouch-button" id="touchCrawl" data-code="ArrowDown">
+          <span class="control-icon">↓</span><span class="control-label"></span>
         </button>
-        <button class="touch-button action-button" data-code="KeyL">
-          <span class="control-icon">L</span><span class="control-label">Плевок</span>
+        <button class="touch-button action-button" id="touchShot" data-code="KeyL">
+          <span class="control-icon">L</span><span class="control-label"></span>
         </button>
-        <button class="touch-button action-button" data-code="KeyK">
-          <span class="control-icon">K</span><span class="control-label">Шляпа</span>
+        <button class="touch-button action-button" id="touchHat" data-code="KeyK">
+          <span class="control-icon">K</span><span class="control-label"></span>
         </button>
-        <button class="touch-button action-button slam-button" data-action="slam" aria-label="Удар вниз">
-          <span class="control-icon">↓J</span><span class="control-label">Вниз</span>
+        <button class="touch-button action-button slam-button" id="touchSlam" data-action="slam">
+          <span class="control-icon">↓J</span><span class="control-label"></span>
         </button>
       </div>
     </div>
@@ -100,10 +98,19 @@
     </div>
 
     <aside class="rotate-screen" aria-live="polite">
-      <div class="phone-shape" aria-hidden="true"></div>
-      <strong>Поверните телефон</strong>
-      <span>Игра работает в горизонтальном режиме</span>
+      <canvas id="rotatePanorama" width="216" height="384" aria-hidden="true"></canvas>
+      <div class="rotate-message">
+        <div class="phone-shape" aria-hidden="true"></div>
+        <strong>Поверните экран</strong>
+        <span>Игра работает в горизонтальном режиме</span>
+      </div>
     </aside>
+
+    <dialog id="bossBriefing" class="boss-briefing" aria-labelledby="bossBriefingTitle">
+      <h2 id="bossBriefingTitle">Босс</h2>
+      <p>Попадай в ритм, станцуй лучше, чем босс, покажи, кто здесь звезда, затанцуй его до смерти.</p>
+      <button class="primary" id="bossStartButton" autofocus>Начать</button>
+    </dialog>
 
     <dialog id="pauseDialog">
       <h2>Пауза</h2>
@@ -124,14 +131,14 @@
     </dialog>
 
     <dialog id="victoryDialog">
-      <h2 id="victoryTitle">Пролог пройден</h2>
-      <p id="victoryText">Корпоративный гигант повержен.</p>
+      <h2 id="victoryTitle">Выход найден</h2>
+      <p id="victoryText">Вертолёт взлетел. Башня осталась позади.</p>
       <div class="dialog-actions">
-        <button class="primary" id="victoryMenuButton">В меню</button>
-        <button id="victoryRestartButton">Пройти пролог заново</button>
+        <button class="primary" id="victoryRestartButton">Повторить побег</button>
+        <button id="victoryMenuButton">В меню</button>
       </div>
     </dialog>
 
-    <script src="./game.js?v=21d773d6827"></script>
+    <script src="./game.js"></script>
   </body>
 </html>

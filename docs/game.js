@@ -1,9 +1,24 @@
 const canvas = document.getElementById("game");
-const ctx = canvas.getContext("2d");
-ctx.imageSmoothingEnabled = false;
-
 const W = canvas.width;
 const H = canvas.height;
+const sceneCanvas = document.createElement("canvas");
+sceneCanvas.width = W;
+sceneCanvas.height = H;
+const ctx = sceneCanvas.getContext("2d", { alpha: false });
+const display = canvas.getContext("2d", { alpha: false });
+ctx.imageSmoothingEnabled = false;
+
+let displayRatio = 0;
+function fitDisplay() {
+  const { width, height } = canvas.getBoundingClientRect();
+  displayRatio = window.devicePixelRatio || 1;
+  const pixelsWide = Math.max(1, Math.round(width * displayRatio));
+  const pixelsHigh = Math.max(1, Math.round(height * displayRatio));
+  if (canvas.width !== pixelsWide) canvas.width = pixelsWide;
+  if (canvas.height !== pixelsHigh) canvas.height = pixelsHigh;
+  display.imageSmoothingEnabled = false;
+}
+window.addEventListener("resize", fitDisplay);
 const WORLD_W = 5000;
 const GROUND = 470;
 const CEILING = 22;
@@ -38,15 +53,21 @@ const SHOOTER_BURST_RULES = {
   cooldown: 1850,
 };
 const BOSS_ENTRANCE = { x: 4850, y: 374, w: 88, h: GROUND - 374 };
-const BOSS_ENTRY_MS = 640;
+const ARRIVAL_MS = 780;
+const OFFICE_CRAWL_MS = 3080;
 const GATE_SLIDE_MS = 430;
 const BOSS_NOTE_TRAVEL = 1400;
 const BOSS_HIT_WINDOW = 170;
 const BOSS_BEAT_MS = 400;
-const BOSS_STEP_MS = BOSS_BEAT_MS / 4;
-const BOSS_COUNT_IN_BEATS = 3;
-const BOSS_PHRASE_BEATS = 8;
-const BOSS_TARGET_BEATS = 5;
+const BOSS_COUNT_IN_BEATS = 6;
+const BOSS_PHRASE_STEPS = 32;
+const BOSS_INTRO_STEPS = BOSS_COUNT_IN_BEATS * 4;
+const BOSS_HOLD_GRACE = 85;
+const BOSS_HP = 340;
+const KNOCKOUT_BEATS = {
+  player: { collapse: 135, land: 390, result: 1470, travel: [0, 8, 15] },
+  boss: { collapse: 225, land: 580, result: 2360, travel: [0, 11, 28] },
+};
 const DIRECTOR_X = W - 200;
 const DIRECTOR_FLOOR = 380;
 const BOSS_HERO_X = 185;
@@ -56,20 +77,22 @@ const ui = {
   start: document.getElementById("startScreen"),
   story: document.getElementById("storyScreen"),
   hud: document.getElementById("hud"),
+  levelLabel: document.getElementById("levelLabel"),
   hint: document.getElementById("gameHint"),
   hintTitle: document.getElementById("gameHintTitle"),
   hintKeys: document.getElementById("gameHintKeys"),
   hpBar: document.getElementById("healthBar"),
   hpText: document.getElementById("healthText"),
   ammo: document.getElementById("ammoText"),
-  checkpoint: document.getElementById("checkpointText"),
   pause: document.getElementById("pauseDialog"),
+  bossBriefing: document.getElementById("bossBriefing"),
   musicEnabled: document.getElementById("musicEnabled"),
   defeat: document.getElementById("defeatDialog"),
   victory: document.getElementById("victoryDialog"),
 };
 
 const mobileLandscapeQuery = window.matchMedia?.("(hover: none) and (pointer: coarse) and (orientation: landscape)");
+const portraitQuery = window.matchMedia?.("(hover: none) and (pointer: coarse) and (orientation: portrait)");
 const reducedMotionQuery = window.matchMedia?.("(prefers-reduced-motion: reduce)");
 
 const keys = new Set();
@@ -118,22 +141,124 @@ const enemyPlan = [
   { centerX: 3722, spawnBottom: 430, kind: "high", hp: 2, ranged: true, dropsHealth: true, behavior: "turret", gatekeeper: true, arenaMin: 3650, arenaMax: 3835 },
   { centerX: 4127, spawnBottom: GROUND, kind: "sprinter", hp: 3, behavior: "dash", arenaMin: 2570, arenaMax: 4420 },
 ];
+const PROLOGUE_STAGE = { name: "Пролог", width: WORLD_W, spawnX: 120, platforms, obstacles, lowCeilings, enemyPlan };
+const TOWER_TOP = -744;
+const TOWER_EXIT = { x: 830, y: TOWER_TOP - 98, w: 86, h: 98 };
+const TOWER_ENTRY = { x: 18, y: 374, w: 90, h: 96 };
+const TOWER_LEDGE_DATA = [
+  [134, 338, 224], [350, 185, 202], [545, 67, 174, 45],
+  [303, -94, 185], [96, -207, 204], [316, -361, 174, 42],
+  [511, -485, 216], [304, -641, 205], [537, TOWER_TOP, 423],
+];
+const TOWER_STAGE = {
+  name: "Подъём по башне", width: W, spawnX: 88, ceiling: TOWER_TOP - 290,
+  platforms: [{ x: 0, y: GROUND, w: W, h: 70 }, ...TOWER_LEDGE_DATA.map(([x, y, w, travel]) => ({ x, y, w, h: 18, baseX: x, travel }))],
+  obstacles: [], lowCeilings: [],
+  enemyPlan: TOWER_LEDGE_DATA.map(([x, y, w], i) => ({
+    centerX: x + w * (i % 2 ? 0.64 : 0.42), spawnBottom: y,
+    kind: "rookie", hp: 2, behavior: "patrol", facing: i % 2 ? -1 : 1,
+    arenaMin: x + 5, arenaMax: Math.min(x + w - 5, y === TOWER_TOP ? TOWER_EXIT.x - 19 : W),
+    dropsHealth: i === 2 || i === 5 || i === 7,
+  })),
+};
+const PILOT_ARENA_X = 5000;
+const PILOT_TRIGGER_X = PILOT_ARENA_X + 140;
+const PILOT_HERO_X = 235;
+const PILOT_CENTER_X = 685;
+const PILOT_APPROACH_MS = 1170;
+const ROOF_EXIT = PILOT_ARENA_X + 977;
+const ROOF_WIDTH = ROOF_EXIT + 353;
+const ROOF_HATCH = { x: 26, y: 397, w: 98, h: 73 };
+const DIRECTOR_GRATE = { x: 904, y: 288, w: 54, h: 92 };
+const DIRECTOR_ENTRY = { x: 82, y: 284, w: 88, h: 96 };
+const VENT_TOP = 395;
+const VENT_WIDTH = 2050;
+const VENT_ENTRY = { x: 22, y: VENT_TOP, w: 75, h: GROUND - VENT_TOP };
+const VENT_HATCH = { x: 1918, y: VENT_TOP, w: 106, h: GROUND - VENT_TOP };
+const VENT_PANEL = 1856;
+const VENT_WAVES = [
+  { at: 253, doors: [129, 610], rightFirst: true },
+  { at: 749, doors: [518, 1138], rightFirst: false },
+  { at: 1275, doors: [1016, 1665], rightFirst: true },
+];
+const VENT_STAGE = {
+  name: "Вентиляция", width: VENT_WIDTH, spawnX: 108, ceiling: VENT_TOP,
+  platforms: [{ x: 0, y: GROUND, w: VENT_WIDTH, h: 70 }],
+  obstacles: [], lowCeilings: [], enemyPlan: [],
+};
+const ROOF_JUMP_DECKS = [
+  { x: 1960, y: 402, w: 280, h: 118, noDrop: true },
+  { x: 2490, y: GROUND, w: 250, h: 96, noDrop: true },
+  { x: 2980, y: 392, w: 470, h: 113, noDrop: true },
+];
+const ROOF_CONTROL_Y = ROOF_JUMP_DECKS[2].y;
+const ROOF_STAGE = {
+  name: "Побег с крыши", width: ROOF_WIDTH, spawnX: 96,
+  platforms: [
+    { x: 0, y: GROUND, w: 1720, h: 70, noDrop: true },
+    ...ROOF_JUMP_DECKS,
+    { x: 3450, y: GROUND, w: ROOF_WIDTH - 3450, h: 70, noDrop: true },
+  ],
+  obstacles: [], lowCeilings: [],
+  enemyPlan: ROOF_JUMP_DECKS.map(({ x, y, w }, i) => ({
+    centerX: x + w * (i === 2 ? 0.45 : 0.58), spawnBottom: y, arenaMin: x + 7, arenaMax: x + w - 7,
+    roofRoom: 1, kind: i === 1 ? "shield" : "high", hp: i === 1 ? 5 : 2,
+    behavior: i === 1 ? "heavy" : "turret", ranged: i !== 1, armored: i === 1,
+    activationX: i === 0 ? 1540 : i === 2 ? 2570 : 2240, dropsHealth: i === 1,
+  })),
+};
+const ROOF_ENCOUNTERS = [
+  { enter: 265, exit: 1300, doors: [186, 600, 1085], waves: [[2, 0], [0, 500], [1, 2040], [2, 3130], [1, 4350], [0, 5020], [2, 6270]] },
+  { enter: 1510, exit: 3370, doors: [], waves: [], control: 3270 },
+  { enter: 3610, exit: 4930, doors: [3540, 4020, 4790],
+    waves: [[2, 0], [0, 460], [1, 1390], [2, 1780], [0, 2260], [2, 2660], [1, 3440],
+      [2, 4140], [0, 4710], [1, 5440], [2, 6260], [0, 6510], [2, 7380, true], [1, 8030]] },
+];
+const ROOF_DOORS = ROOF_ENCOUNTERS.flatMap(({ doors }) => doors);
+const ROOF_SHUTTER_WIDTH = 40;
+const ROOF_DOOR_WARNING = 540;
+const ROOF_BOARD_MS = 2820;
+const ROOF_DEPARTURE_MS = ROOF_BOARD_MS + 2210;
+const ROOF_SWITCH_HOLD = 1250;
 
 const instructions = [
-  { action: "tail", from: 0, to: 890, title: "Удар хвостом", keys: ["J"] },
-  { action: "doubleJump", from: 890, to: 1780, title: "Двойной прыжок", keys: ["↑", "↑"] },
-  { action: "spit", from: 2080, to: 2740, title: "Выстрел", keys: ["L"] },
-  { action: "slam", from: 2710, to: 3290, title: "Удар сверху", keys: ["↑", "·", "↓", "+", "J"], touchKeys: ["↑", "·", "↓J"], target: "heavy" },
-  { action: "hat", from: 3290, to: 3622, title: "Бросок", keys: ["K"], target: "turret" },
-  { action: "crawl", from: 4180, to: 4750, title: "Ползти", keys: ["↓", "+", "→"] },
+  { action: "tail", from: 0, to: 890, title: "Удар хвостом", keys: ["J"], button: "touchTail" },
+  { action: "doubleJump", from: 890, to: 1780, title: "Двойной прыжок", keys: ["↑", "↑"], button: "touchJump" },
+  { action: "shot", from: 2080, to: 2740, title: "Выстрел", keys: ["L"], button: "touchShot" },
+  { action: "slam", from: 2710, to: 3290, title: "Удар сверху", keys: ["↑", "·", "↓", "+", "J"], touchKeys: ["↑", "·", "↓J"], target: "heavy", button: "touchSlam" },
+  { action: "hat", from: 3290, to: 3622, title: "Бросок", keys: ["K"], target: "turret", button: "touchHat" },
+  { action: "crawl", from: 4180, to: 4750, title: "Ползти", keys: ["↓", "+", "→"], button: "touchCrawl" },
 ];
-const bossHint = { title: "В такт", keys: ["J"] };
+const bossHint = { title: "В такт", keys: ["J"], button: "touchTail" };
+const bossHoldHint = { title: "Удерживай", keys: bossHint.keys, button: bossHint.button };
+const roofSwitchHint = { title: "Удерживай у пульта", keys: ["↓"], touchKeys: ["Ползти"] };
+const ventSwitchHint = { ...roofSwitchHint, title: "Люк на крышу" };
+
+function setTouchLabel(id, title) {
+  const button = document.getElementById(id);
+  const label = button.querySelector(".control-label");
+  if (label.textContent === title) return;
+  label.textContent = title;
+  button.setAttribute("aria-label", title);
+}
+
+function syncTouchLabels(inBossFight) {
+  for (const hint of instructions) {
+    const title = inBossFight && hint.button === bossHint.button ? bossHint.title : hint.title;
+    setTouchLabel(hint.button, title);
+  }
+}
 
 const state = {
   running: false,
   lastTime: 0,
   cameraX: 0,
+  cameraY: 0,
+  towerElapsed: 0,
+  walkDistance: 0,
+  walking: false,
   openingAt: null,
+  knockout: null,
   hintPractice: new Map(),
   hintShown: null,
   hintSince: 0,
@@ -151,8 +276,13 @@ const state = {
   doorOpen: false,
   doorSlide: null,
   bossEntry: null,
+  arrival: null,
+  officeCrawl: null,
   respawnUntil: 0,
   mode: "level",
+  stage: PROLOGUE_STAGE,
+  roof: null,
+  vent: null,
   boss: null,
   runCheckpoint: { checkpoint: "start", x: 120 },
   save: readSave(),
@@ -208,13 +338,37 @@ const SOLO_LINES = [
   [[0, 87, 2], [3, 83, 3], [7, 78, 1], [8, 81, 1], [9, 83, 1], [10, 87, 1], [12, 88, 4, 0.8]],
 ];
 const SOLO_ROOTS = [40, 36, 38, 47];
-// Each phrase pairs a bass root and chord third with its hit-gated lead line.
+// Each playable target specifies [step, pitch, optional hold steps].
 const BOSS_HARMONY = [
-  [40, 3, [76, 79, 83, 86, 88]],
-  [36, 4, [79, 81, 76, 84, 83]],
-  [38, 4, [78, 81, 86, 88, 90]],
-  [47, 4, [78, 81, 83, 87, 88]],
+  [40, 3, [[0, 76], [4, 79], [8, 83], [12, 79], [16, 76]]],
+  [36, 4, [[0, 76], [4, 79], [8, 84, 8], [20, 79], [24, 76]]],
+  [38, 4, [[0, 78], [4, 81], [8, 86], [12, 81]]],
+  [47, 4, [[0, 83], [4, 81], [8, 78], [12, 87, 8], [24, 83]]],
 ];
+const PILOT_HARMONY = [
+  [50, 0, [[0, 74], [4, 75], [8, 79], [12, 81], [20, 79], [24, 75]]],
+  [55, 0, [[0, 79], [4, 81], [8, 82, 8], [20, 81], [28, 79]]],
+  [57, 0, [[0, 81], [4, 82], [8, 86], [12, 82], [16, 81], [24, 79]]],
+  [50, 0, [[0, 75], [4, 79], [8, 81], [12, 79], [16, 74, 8], [28, 74]]],
+];
+const CHASE_HARMONY = [[43, 3], [39, 4], [46, 4], [41, 4]];
+const CHASE_STEP = 0.085;
+
+function makeBossScore(harmony, beatMs, minWindow) {
+  const stepMs = beatMs / 4;
+  const steps = harmony.length * BOSS_PHRASE_STEPS;
+  const chart = harmony.flatMap(([, , line], phrase) =>
+    line.map(([step, midi, hold = 0]) => ({ step: step + phrase * BOSS_PHRASE_STEPS, midi, hold })));
+  for (const [i, note] of chart.entries()) {
+    const prev = chart[i - 1]?.step ?? chart.at(-1).step - steps;
+    const next = chart[i + 1]?.step ?? steps;
+    note.window = Math.min(BOSS_HIT_WINDOW, Math.max(minWindow, Math.floor(Math.min(note.step - prev, next - note.step) * stepMs * 0.47)));
+  }
+  return { harmony, chart, beatMs, stepMs, steps, accents: new Set(chart.map(({ step }) => step)) };
+}
+
+const DIRECTOR_SCORE = makeBossScore(BOSS_HARMONY, BOSS_BEAT_MS, 112);
+const PILOT_SCORE = makeBossScore(PILOT_HARMONY, 440, 128);
 const soundtrack = {
   bus: null,
   guitar: null,
@@ -234,7 +388,8 @@ const soundtrack = {
   formBar: -1,
   nextStepAt: 0,
   lastBossBackingStep: -1,
-  lastBossLead: -1,
+  bossAudioOrigin: null,
+  bossVoices: new Map(),
 };
 
 function ensureAudio() {
@@ -305,7 +460,15 @@ function playSound(name) {
     tone(153, 0.12, { endFrequency: 57, type: "triangle", volume: 0.047 });
     noise(0.062, 0.022);
   }
-  if (name === "spit") tone(680, 0.12, { endFrequency: 240, volume: 0.035 });
+  if (name === "revolver") {
+    noise(0.078, 0.068);
+    tone(178, 0.11, { endFrequency: 59, type: "triangle", volume: 0.061 });
+  }
+  if (name === "fall" || name === "bossFall") {
+    const heavy = name === "bossFall";
+    tone(82, heavy ? 0.26 : 0.17, { endFrequency: heavy ? 34 : 42, type: "triangle", volume: heavy ? 0.14 : 0.07 });
+    noise(heavy ? 0.19 : 0.12, heavy ? 0.055 : 0.028);
+  }
   if (name === "hat") {
     tone(320, 0.18, { endFrequency: 760, volume: 0.025 });
     tone(760, 0.16, { delay: 0.12, endFrequency: 360, volume: 0.02 });
@@ -342,20 +505,25 @@ function playSound(name) {
     tone(660, 0.16, { delay: 0.2, volume: 0.035 });
   }
   if (name === "enemyShot") tone(260, 0.13, { endFrequency: 120, type: "sawtooth", volume: 0.028 });
+  if (name === "blade") {
+    noise(0.13, 0.024);
+    tone(920, 0.18, { endFrequency: 1220, type: "sine", volume: 0.03 });
+  }
 }
 
-function stopSoundtrack() {
+function stopSoundtrack(fade = 0.008) {
   if (!soundtrack.bus) return;
   const bus = soundtrack.bus;
-  bus.gain.setTargetAtTime(0, audioContext.currentTime, 0.008);
-  setTimeout(() => bus.disconnect(), 65);
+  bus.gain.setTargetAtTime(0, audioContext.currentTime, fade);
+  setTimeout(() => bus.disconnect(), Math.max(65, fade * 4000));
   soundtrack.bus = null;
   soundtrack.guitar = null;
   soundtrack.counterGuitar = null;
   soundtrack.leadGuitar = null;
   soundtrack.hatFilter = null;
   soundtrack.lastBossBackingStep = -1;
-  soundtrack.lastBossLead = -1;
+  soundtrack.bossAudioOrigin = null;
+  soundtrack.bossVoices.clear();
 }
 
 function resetSoundtrack() {
@@ -556,59 +724,157 @@ function playLevelMusicStep(at) {
   }
 }
 
-function playBossBackingStep(index, at) {
-  const phraseStep = index - BOSS_COUNT_IN_BEATS * 4;
-  const phraseLength = BOSS_PHRASE_BEATS * 4;
-  const phrase = Math.max(0, Math.floor(phraseStep / phraseLength));
-  const offset = phraseStep < 0 ? index : phraseStep % phraseLength;
-  const tick = offset % 16;
-  const [root, third] = BOSS_HARMONY[phrase % BOSS_HARMONY.length];
-  const cue = phraseStep >= 0 && offset % 4 === 0 && offset / 4 < BOSS_TARGET_BEATS;
-
-  if ([0, 7, 8, 11].includes(tick)) musicKick(at, tick === 0 ? 0.113 : 0.083);
-  if (tick === 4 || tick === 12) musicSnare(at, 0.073);
-  if (tick % 2 === 0 || tick === 15) musicNoise(at, 0.037, 0.044, soundtrack.hatFilter);
-  if (tick % 2 === 0) musicNote(root - 12 + (tick === 6 || tick === 14 ? 7 : 0), at, 0.17, 0.084);
-  if ([0, 3, 8, 10, 14].includes(tick)) guitarChord(root, at, tick === 0 ? 0.24 : 0.079, tick === 0);
-  if (tick === 0) {
-    playMusicPad(root, at, 1.48);
-    tone(midiFrequency(root + 12 + third), 1.48, {
-      at, type: "sine", volume: 0.034, attack: 0.14, output: soundtrack.bus,
-    });
+function playRoofBeat(tick, at, root, third, accent, full) {
+  const step = CHASE_STEP;
+  if ([0, 3, 6, 8, 10, 14].includes(tick) || accent && tick % 4 === 2) musicKick(at, tick === 0 ? 0.125 : 0.096);
+  if (tick === 4 || tick === 12 || tick === 15 && full) musicSnare(at, tick === 15 ? 0.044 : 0.081);
+  if (tick % 2 === 0 || tick === 7 || tick === 15) musicNoise(at, 0.035, tick % 4 === 2 ? 0.047 : 0.029, soundtrack.hatFilter);
+  if (tick % 2 === 0 || tick === 15) {
+    const riff = [0, 0, 7, 0, 12, 7, 0, -2];
+    musicNote(root - 12 + riff[tick >> 1], at, step * 1.75, tick % 4 === 0 ? 0.1 : 0.071);
   }
-  if (cue) musicNote(root + 12, at, 0.065, 0.051, "triangle");
+  if (tick === 0 || tick === 6 || tick === 8 || tick === 13) {
+    guitarChord(root + (tick === 13 ? 7 : 0), at, step * (tick === 0 ? 1.9 : 0.84), tick === 0);
+  }
+  if (tick === 0) {
+    for (const interval of [0, third, 7]) musicNote(root + 12 + interval, at, step * 13.8, 0.031, "sine");
+  }
+}
+
+function playRoofMusicStep(at) {
+  const step = soundtrack.step;
+  const phrase = Math.floor(step / BOSS_PHRASE_STEPS);
+  const [root, third] = CHASE_HARMONY[phrase % CHASE_HARMONY.length];
+  const tick = step % 16;
+  playRoofBeat(tick, at, root, third, false, true);
+  if (tick === 2 || tick === 7 || tick === 11 || tick === 14) {
+    const lead = [7, 12, third + 12, 7][[2, 7, 11, 14].indexOf(tick)];
+    musicNote(root + 12 + lead, at, 0.123, 0.073, "triangle", soundtrack.counterGuitar);
+  }
+}
+
+function playPilotBacking(tick, at, root, accent) {
+  if (tick % 4 === 0) {
+    musicKick(at, tick === 0 ? 0.113 : accent ? 0.092 : 0.071);
+    musicNote(root - 12, at, tick === 0 ? 0.36 : 0.24, 0.067);
+  }
+  if (tick === 0 || tick === 8) {
+    musicNote(root, at, 0.74, 0.047, "sine");
+    musicNote(root + 7, at, 0.73, 0.029, "triangle");
+  }
+  if (tick === 4 || tick === 12) {
+    musicNoise(at, 0.115, 0.038, soundtrack.hatFilter);
+    tone(196, 0.06, { at, volume: 0.034, type: "triangle", output: soundtrack.bus });
+  }
+  if (tick === 7 || tick === 15) musicNoise(at, 0.037, 0.029, soundtrack.hatFilter);
+}
+
+function playPilotPluck(midi, at, duration, output) {
+  const hz = midiFrequency(midi);
+  tone(hz, duration, { at, type: "triangle", volume: 0.128, attack: 0.004, output });
+  tone(hz * 2, Math.min(0.11, duration), { at, type: "sine", endFrequency: hz * 1.99, volume: 0.042, attack: 0.004, output });
+  tone(hz * 3, Math.min(0.05, duration), { at, type: "square", volume: 0.012, attack: 0.003, output });
+}
+
+function playBossBackingStep(index, at) {
+  const score = state.boss.score;
+  const phraseStep = index - BOSS_INTRO_STEPS;
+  const phrase = Math.max(0, Math.floor(phraseStep / BOSS_PHRASE_STEPS));
+  const tick = (phraseStep < 0 ? index : phraseStep) % 16;
+  const [root, third] = score.harmony[phrase % score.harmony.length];
+  const accent = phraseStep >= 0 && score.accents.has(phraseStep % score.steps);
+  if (state.boss.variant === "pilot") {
+    playPilotBacking(tick, at, root, accent);
+    return;
+  }
+
+  if (tick % 4 === 0) musicKick(at, tick === 0 ? 0.125 : accent ? 0.108 : 0.088);
+  if (tick === 4 || tick === 12) musicSnare(at, 0.052);
+  if (tick % 2 === 0) musicNoise(at, 0.033, tick % 4 === 0 ? 0.035 : 0.019, soundtrack.hatFilter);
+  if ([0, 4, 6, 8, 12, 14].includes(tick)) {
+    musicNote(root - 12 + (tick === 6 || tick === 14 ? 7 : 0), at, 0.19, 0.087);
+  }
+  if (tick === 0) {
+    for (const [interval, volume] of [[0, 0.048], [third, 0.037], [7, 0.03]]) {
+      tone(midiFrequency(root + 12 + interval), 1.57, {
+        at, type: "sine", volume, attack: 0.095, output: soundtrack.bus,
+      });
+    }
+  }
+}
+
+function playBossLead(note, audioNow) {
+  const boss = state.boss;
+  if (note.missed) return;
+  const scoreAt = bossAudioAt(note.soundStep);
+  if (scoreAt > audioNow + SCORE_LOOKAHEAD || (note === boss.holding && boss.regrabUntil !== null)) return;
+  let voice = soundtrack.bossVoices.get(note);
+  if (!voice) {
+    if (scoreAt < audioNow + 0.004 && note !== boss.holding) return;
+    const at = Math.max(audioNow + 0.004, scoreAt);
+    const end = note.hold ? bossAudioAt(note.soundStep + note.hold) + 0.042 : scoreAt + boss.tapSustain;
+    const duration = end - at;
+    if (duration <= 0.025) return;
+    // Keep the note on its beat; a late input reveals the sustain, not a new attack.
+    const output = audioContext.createGain();
+    output.gain.setValueAtTime(0, audioNow);
+    output.connect(soundtrack.bus);
+    voice = { output, end, opened: false };
+    soundtrack.bossVoices.set(note, voice);
+    if (boss.variant === "pilot") playPilotPluck(note.midi, at, duration, output);
+    else {
+      tone(midiFrequency(note.midi), duration, { at, type: "triangle", volume: 0.135, attack: 0.01, output });
+      tone(midiFrequency(note.midi + 12), duration * 0.86, { at, type: "sine", volume: 0.026, attack: 0.012, output });
+    }
+  }
+  if (!note.accepted || voice.opened || audioNow >= voice.end) return;
+  voice.opened = true;
+  voice.output.gain.setTargetAtTime(1, Math.max(audioNow, scoreAt), 0.006);
+}
+
+function bossAudioAt(step) {
+  return soundtrack.bossAudioOrigin + step * state.boss.score.stepMs / 1000;
+}
+
+function stopBossLead(note) {
+  const voice = soundtrack.bossVoices.get(note);
+  if (!voice) return;
+  const at = audioContext.currentTime;
+  voice.output.gain.cancelScheduledValues(at);
+  voice.output.gain.setTargetAtTime(0, at, 0.012);
+}
+
+function bossOutputTime(now, audioNow) {
+  const stamp = audioContext.getOutputTimestamp?.();
+  if (stamp?.performanceTime > 0 && Number.isFinite(stamp.contextTime)) {
+    return stamp.contextTime + (now - stamp.performanceTime) / 1000;
+  }
+  return audioNow - (audioContext.baseLatency || 0) - (audioContext.outputLatency || 0);
+}
+
+function bossPresentationTime(now) {
+  if (soundtrack.mode !== "boss" || soundtrack.bossAudioOrigin === null || audioContext?.state !== "running") return now;
+  return state.boss.startedAt + (bossOutputTime(now, audioContext.currentTime) - soundtrack.bossAudioOrigin) * 1000;
 }
 
 function playBossMusic(now, audioNow) {
   const boss = state.boss;
-  const elapsed = now - boss.startedAt;
-  const firstStep = Math.max(0, soundtrack.lastBossBackingStep + 1, Math.ceil((elapsed - 35) / BOSS_STEP_MS));
-  const lastStep = Math.floor((elapsed + SCORE_LOOKAHEAD * 1000) / BOSS_STEP_MS);
+  soundtrack.bossAudioOrigin ??= bossOutputTime(now, audioNow) - (now - boss.startedAt) / 1000;
+  const elapsed = audioNow - soundtrack.bossAudioOrigin;
+  const step = boss.score.stepMs / 1000;
+  const firstStep = Math.max(0, soundtrack.lastBossBackingStep + 1, Math.ceil((elapsed + 0.004) / step));
+  const lastStep = Math.floor((elapsed + SCORE_LOOKAHEAD) / step);
   for (let index = firstStep; index <= lastStep; index += 1) {
-    const delay = (index * BOSS_STEP_MS - elapsed) / 1000;
-    playBossBackingStep(index, audioNow + Math.max(0.005, delay));
+    playBossBackingStep(index, bossAudioAt(index));
     soundtrack.lastBossBackingStep = index;
   }
 
-  for (const note of boss.notes) {
-    if (!note.hit || note.beatIndex <= soundtrack.lastBossLead) continue;
-    const delay = (note.leadAt - now) / 1000;
-    if (delay > SCORE_LOOKAHEAD) break;
-    if (delay < -0.035) continue;
-    soundtrack.lastBossLead = note.beatIndex;
-    const at = audioNow + Math.max(0.005, delay);
-    const phrase = Math.floor(note.beatIndex / BOSS_PHRASE_BEATS);
-    const step = note.beatIndex % BOSS_PHRASE_BEATS;
-    const line = BOSS_HARMONY[phrase % BOSS_HARMONY.length][2];
-    const midi = line[step];
-    tone(midiFrequency(midi), 0.19, {
-      at, type: "sawtooth", volume: 0.118, bend: note.perfect ? 0.7 : 0, output: soundtrack.leadGuitar,
-    });
-    musicNote(midi - 12, at, 0.16, 0.063, "triangle", soundtrack.counterGuitar);
-    if (note.perfect) {
-      musicNote(line[Math.min(step + 1, line.length - 1)], at + BOSS_STEP_MS / 1000,
-        0.14, 0.065, "sawtooth", soundtrack.leadGuitar);
-    }
+  for (const note of boss.notes) playBossLead(note, audioNow);
+  const oldest = boss.notes[0]?.id ?? boss.noteCursor;
+  for (const [note, voice] of soundtrack.bossVoices) {
+    if (note.id >= oldest) continue;
+    voice.output.disconnect();
+    soundtrack.bossVoices.delete(note);
   }
 }
 
@@ -626,13 +892,13 @@ function updateSoundtrack(now) {
     soundtrack.furthestX = Math.max(soundtrack.furthestX, player.x);
   }
   const paused = !state.running && (ui.pause.open || (controlsEditing && wasRunningBeforeControlEdit));
-  const bossEnding = state.mode === "boss" && state.boss?.defeated && now < state.boss.musicEndsAt;
-  if (!soundtrack.enabled || (!state.running && !paused && !bossEnding) || document.hidden || audioContext?.state !== "running") {
+  const bossEnding = state.mode === "boss" && state.boss?.defeated && bossPresentationTime(now) < state.boss.musicEndsAt;
+  if (!soundtrack.enabled || ((!state.running || state.officeCrawl) && !paused && !bossEnding) || document.hidden || audioContext?.state !== "running") {
     stopSoundtrack();
     return;
   }
   const audioNow = audioContext.currentTime;
-  const mode = state.mode === "boss" && paused ? "boss-pause" : state.mode;
+  const mode = state.mode === "boss" ? (paused ? "boss-pause" : "boss") : state.roof || state.vent ? "roof" : "level";
   const gain = paused ? PAUSE_SCORE_GAIN : SCORE_GAIN;
   if (!soundtrack.bus || soundtrack.mode !== mode) {
     stopSoundtrack();
@@ -644,11 +910,6 @@ function updateSoundtrack(now) {
     soundtrack.nextStepAt = audioNow + 0.035;
     connectRiffInstruments(audioNow);
     if (mode === "boss-pause") soundtrack.pauseStep = 0;
-    if (mode === "boss") {
-      for (const note of state.boss.notes) {
-        if (note.hit && note.leadAt < now) soundtrack.lastBossLead = note.beatIndex;
-      }
-    }
   } else if (soundtrack.gainTarget !== gain) {
     soundtrack.gainTarget = gain;
     soundtrack.bus.gain.setTargetAtTime(gain, audioNow, 0.05);
@@ -662,10 +923,11 @@ function updateSoundtrack(now) {
     if (mode === "boss-pause") {
       playPauseMusicStep(soundtrack.nextStepAt);
     } else {
-      playLevelMusicStep(soundtrack.nextStepAt);
+      if (mode === "roof") playRoofMusicStep(soundtrack.nextStepAt);
+      else playLevelMusicStep(soundtrack.nextStepAt);
       soundtrack.step += 1;
     }
-    soundtrack.nextStepAt += SCORE_STEP;
+    soundtrack.nextStepAt += mode === "roof" ? CHASE_STEP : SCORE_STEP;
   }
 }
 
@@ -714,10 +976,11 @@ function readCampaignProgress() {
     return {
       started: false,
       prologueCompleted: false,
+      officeCompleted: false,
       ...JSON.parse(localStorage.getItem(CAMPAIGN_KEY) || "{}"),
     };
   } catch {
-    return { started: false, prologueCompleted: false };
+    return { started: false, prologueCompleted: false, officeCompleted: false };
   }
 }
 
@@ -748,16 +1011,9 @@ function startNewGame() {
   writeCampaignProgress({
     started: true,
     prologueCompleted: false,
+    officeCompleted: false,
   });
   startPrologue(!ui.start.classList.contains("is-hidden") && !reducedMotionQuery?.matches);
-}
-
-function startCampaignPrologue() {
-  writeCampaignProgress({
-    ...state.campaign,
-    started: true,
-  });
-  startPrologue();
 }
 
 function startPrologue(animate = false) {
@@ -895,7 +1151,7 @@ function resetEnemyCombatState(enemy, now) {
 
 function supportedPlatformAt(x, width, preferredY = Infinity) {
   const centerX = x + width / 2;
-  const candidates = platforms.filter(
+  const candidates = state.stage.platforms.filter(
     (platform) => centerX >= platform.x && centerX <= platform.x + platform.w
   );
   if (Number.isFinite(preferredY)) {
@@ -909,7 +1165,7 @@ function supportedPlatformAt(x, width, preferredY = Infinity) {
 
 function supportPlatform(body, tolerance = 4) {
   const bottom = body.y + body.h;
-  return platforms.find(
+  return state.stage.platforms.find(
     (platform) =>
       body.x + body.w > platform.x &&
       body.x < platform.x + platform.w &&
@@ -920,7 +1176,7 @@ function supportPlatform(body, tolerance = 4) {
 
 function placeOnPlatform(body, preferredY = GROUND) {
   const platform = supportedPlatformAt(body.x, body.w, preferredY);
-  body.y = (platform?.y || GROUND) - body.h;
+  body.y = (platform?.y ?? GROUND) - body.h;
   body.vy = 0;
   body.grounded = true;
 }
@@ -939,11 +1195,11 @@ function createEnemy(plan) {
     ...plan,
     x: plan.centerX - w / 2,
     w,
-    h,
+    h: plan.crawling ? Math.round(h * 0.65) : h,
     maxHp: plan.hp,
     vx: 0,
     vy: 0,
-    facing: plan.behavior === "dash" ? -1 : 1,
+    facing: plan.facing ?? (plan.behavior === "dash" ? -1 : 1),
     dashDirection: -1,
     grounded: true,
     alive: true,
@@ -973,10 +1229,9 @@ function clearInputState() {
   });
 }
 
-function resetWorld(useCheckpoint = true) {
+function resetWorld(useCheckpoint = true, now = performance.now()) {
+  if (ui.bossBriefing.open) ui.bossBriefing.close();
   clearInputState();
-  resetSoundtrack();
-  const now = performance.now();
   state.hintPractice.clear();
   state.hintShown = null;
   state.hintSince = 0;
@@ -986,60 +1241,99 @@ function resetWorld(useCheckpoint = true) {
   const save = useCheckpoint
     ? state.runCheckpoint
     : { checkpoint: "start", x: 120 };
+  if (!(state.vent && save.checkpoint === "roof")) resetSoundtrack();
   if (!useCheckpoint) {
     state.runCheckpoint = save;
     clearSave();
   }
   state.save = save;
-  player.h = player.standingH;
-  player.x = save.checkpoint === "boss" ? save.x : 120;
+  const roofSection = save.checkpoint === "pilot" ? ROOF_ENCOUNTERS.length
+    : Number.isInteger(save.section) ? clamp(save.section, 0, ROOF_ENCOUNTERS.length - 1) : 0;
+  state.stage = save.checkpoint === "tower" ? TOWER_STAGE : save.checkpoint === "vent" ? VENT_STAGE
+    : ["roof", "office", "pilot"].includes(save.checkpoint) ? ROOF_STAGE : PROLOGUE_STAGE;
+  state.roof = state.stage === ROOF_STAGE
+    ? {
+        elapsed: 0, next: roofSection, active: null, pending: [], openedDoors: new Map(),
+        switchHeld: 0, departure: null, completed: false,
+        shutters: ROOF_ENCOUNTERS.map(({ exit }, i) => {
+          const open = Number(i < roofSection);
+          return { x: exit, y: CEILING, w: ROOF_SHUTTER_WIDTH, h: GROUND - CEILING, progress: open, target: open };
+        }),
+      }
+    : null;
+  state.vent = state.stage === VENT_STAGE ? { elapsed: 0, next: 0, pending: [], doors: new Map() } : null;
+  player.h = state.vent ? player.crouchingH : player.standingH;
+  player.x = save.checkpoint === "boss" ? save.x
+    : save.checkpoint === "pilot" ? PILOT_TRIGGER_X - player.w / 2
+      : state.roof && roofSection ? ROOF_ENCOUNTERS[roofSection - 1].exit + ROOF_SHUTTER_WIDTH + 56
+      : state.stage.spawnX;
   player.vx = 0;
-  player.hp = 100;
+  player.hp = state.stage === PROLOGUE_STAGE ? 100 : clamp(save.hp ?? 100, 70, 100);
   player.ammo = 3;
   player.facing = 1;
   player.slam = false;
-  player.crouching = false;
+  player.crouching = !!state.vent;
   player.jumpsUsed = 0;
   player.dropThroughUntil = 0;
   player.lastDownAt = -1000;
   player.invulnerableUntil = 0;
   player.lockedUntil = 0;
-  player.spitUntil = 0;
+  player.shot = null;
   player.throwUntil = 0;
   placeOnPlatform(player, GROUND);
   state.respawnUntil = now + 120;
   state.save = save;
   state.cameraX = Math.max(0, player.x - W * 0.35);
-  state.enemies = enemyPlan.map(createEnemy);
+  state.cameraY = 0;
+  state.towerElapsed = 0;
+  if (state.stage === TOWER_STAGE) {
+    for (const platform of TOWER_STAGE.platforms) if (platform.travel) platform.x = platform.baseX;
+  }
+  state.walkDistance = 0;
+  state.walking = false;
+  state.enemies = state.stage.enemyPlan.filter((enemy) => !state.roof || enemy.roofRoom >= roofSection).map(createEnemy);
   state.attacks = [];
   state.projectiles = [];
   state.enemyProjectiles = [];
   state.enemyAreas = [];
   state.pickups = [];
+  if (state.roof) {
+    for (const [kind, x, y = GROUND] of [["health", 1440], ["ammo", 1608], ["ammo", 3065, ROOF_CONTROL_Y],
+      ["health", 3525], ["health", 4488]]) {
+      if (x + 24 <= player.x) continue;
+      state.pickups.push({ kind, x, y: y - 22, w: 22, h: 22, vy: 0, age: 0, persistent: true, collected: false });
+    }
+  }
   state.particles = [];
   state.hat = null;
   state.doorOpen = false;
   state.doorSlide = null;
   state.bossEntry = null;
+  state.arrival = null;
+  state.officeCrawl = null;
+  state.knockout = null;
   state.mode = "level";
   state.boss = null;
+  syncTouchLabels(false);
   state.lastTime = now;
   updateHud();
   if (useCheckpoint && save.checkpoint === "boss") {
     startBossBattle(now);
+  } else if (useCheckpoint && save.checkpoint === "pilot") {
+    startBossBattle(now, "pilot");
   }
 }
 
 function updateHud() {
   ui.hpBar.style.width = `${player.hp}%`;
   ui.hpText.textContent = String(player.hp);
-  ui.ammo.textContent = `Плевки: ${player.ammo}`;
-  ui.checkpoint.textContent =
-    state.save.checkpoint === "boss" ? "Пролог: чекпоинт перед боссом" : "Пролог: окраина города";
+  ui.ammo.textContent = String(player.ammo);
+  ui.levelLabel.textContent = state.mode === "boss" && state.boss?.variant === "pilot" ? "Вертолётная площадка" : state.stage.name;
 }
 
 function pressInput(code, repeat = false) {
-  if (!keys.has(code)) pressed.add(code);
+  const fresh = !keys.has(code);
+  if (fresh) pressed.add(code);
   keys.add(code);
 
   if (code === "Escape" && !repeat) {
@@ -1047,12 +1341,13 @@ function pressInput(code, repeat = false) {
     else if (state.running && !ui.defeat.open) pauseGame();
     return;
   }
-  if (state.bossEntry) return;
+  if (state.bossEntry || state.arrival || state.officeCrawl || state.roof?.departure) return;
 
   if ((code === "KeyS" || code === "ArrowDown") && state.running) {
     if (repeat) return;
     const now = performance.now();
-    if (now - player.lastDownAt <= 280 && player.grounded && player.y + player.h < GROUND - 2) {
+    if (now - player.lastDownAt <= 280 && player.grounded && player.y + player.h < GROUND - 2 &&
+        !supportPlatform(player)?.noDrop) {
       player.dropThroughUntil = now + 260;
       player.y += 8;
       player.grounded = false;
@@ -1062,20 +1357,25 @@ function pressInput(code, repeat = false) {
   }
   if (repeat) return;
   if (state.mode === "boss" && state.running) {
-    if (code === "KeyJ") bossHit();
+    if (code === "KeyJ" && fresh) bossHit();
     return;
   }
   if (!state.running) return;
   if (code === "KeyJ") {
-    if (!player.grounded && downHeld()) startSlam();
+    if (!state.vent && !player.grounded && downHeld()) startSlam();
     else tailAttack();
   }
-  if (code === "KeyL") spitAttack();
+  if (code === "KeyL") fireRevolver();
   if (code === "KeyK") throwHat();
 }
 
 function releaseInput(code) {
-  keys.delete(code);
+  const held = keys.delete(code);
+  if (held && code === "KeyJ" && state.mode === "boss" && state.running && !document.hidden) {
+    const now = performance.now();
+    syncBossTimeline(now);
+    releaseBossHold(bossPresentationTime(now));
+  }
 }
 
 function keyDown(event) {
@@ -1112,8 +1412,13 @@ function tailAttack() {
   });
 }
 
-function beaverMouth(actor, direction) {
+function shotOrigin(actor, direction) {
   return { x: actor.x + actor.w / 2 + direction * 18, y: actor.y + (actor.crouching ? 38 : 46) };
+}
+
+function closedObstacles() {
+  if (state.roof) return state.roof.shutters.filter(({ target, progress }) => target === 0 || progress < 1);
+  return state.doorOpen ? [] : state.stage.obstacles;
 }
 
 function tailStrike(actor, attack, blockAtDoor = true) {
@@ -1121,8 +1426,8 @@ function tailStrike(actor, attack, blockAtDoor = true) {
   const x = actor.x + actor.w / 2 + direction * 18;
   const y = actor.y + (actor.crouching ? 38 : 46);
   let reach = 89 * clamp(Math.min(age / 65, (duration - age) / 55), 0, 1);
-  if (blockAtDoor && !state.doorOpen) {
-    for (const door of obstacles) {
+  if (blockAtDoor) {
+    for (const door of closedObstacles()) {
       if (y + 16 <= door.y || y - 12 >= door.y + door.h) continue;
       const distance = direction > 0 ? door.x - x : x - (door.x + door.w);
       if (distance >= 0) reach = Math.min(reach, distance);
@@ -1131,16 +1436,15 @@ function tailStrike(actor, attack, blockAtDoor = true) {
   return { x, y, direction, reach };
 }
 
-function spitAttack() {
+function fireRevolver() {
   if (!attackReady() || player.ammo <= 0) return;
-  playSound("spit");
+  playSound("revolver");
   player.ammo -= 1;
   const now = performance.now();
-  markHintPractice("spit", now);
+  markHintPractice("shot", now);
   player.lockedUntil = now + 190;
-  player.spitUntil = now + 145;
-  const { x: originX, y: originY } = beaverMouth(player, player.facing);
-  const target = findSpitTarget(originX, originY, player.facing);
+  const { x: originX, y: originY } = shotOrigin(player, player.facing);
+  const target = findShotTarget(originX, originY, player.facing);
   let velocityX = player.facing * PLAYER_SHOT_SPEED;
   let velocityY = 0;
   if (target) {
@@ -1150,6 +1454,7 @@ function spitAttack() {
     velocityX = ((targetX - originX) / distance) * PLAYER_SHOT_SPEED;
     velocityY = ((targetY - originY) / distance) * PLAYER_SHOT_SPEED;
   }
+  player.shot = { at: now, facing: player.facing, angle: Math.atan2(velocityY, Math.abs(velocityX)) };
   state.projectiles.push({
     x: originX,
     y: originY,
@@ -1162,7 +1467,7 @@ function spitAttack() {
   updateHud();
 }
 
-function findSpitTarget(originX, originY, direction) {
+function findShotTarget(originX, originY, direction) {
   let best = null;
   let bestScore = Infinity;
   for (const enemy of state.enemies) {
@@ -1172,7 +1477,7 @@ function findSpitTarget(originX, originY, direction) {
     const dx = targetX - originX;
     const dy = targetY - originY;
     if (Math.sign(dx) !== direction || Math.abs(dx) > 680 || Math.abs(dy) > 256) continue;
-    if (!state.doorOpen && obstacles.some((obstacle) => lineIntersectsRect(originX, originY, targetX, targetY, obstacle))) continue;
+    if (closedObstacles().some((obstacle) => lineIntersectsRect(originX, originY, targetX, targetY, obstacle))) continue;
     const score = Math.abs(dx) + Math.abs(dy) * 2.4;
     if (score < bestScore) {
       best = enemy;
@@ -1190,7 +1495,8 @@ function startSlam() {
 }
 
 function mobileSlamAttack() {
-  if (!state.running || state.mode !== "level" || state.bossEntry || player.grounded || player.slam) return;
+  if (!state.running || state.mode !== "level" || state.bossEntry || state.arrival || state.vent ||
+      state.roof?.departure || player.grounded || player.slam) return;
   startSlam();
 }
 
@@ -1236,6 +1542,18 @@ function hatRestY() {
 
 function update(dt, now) {
   if (!state.running) return;
+  if (state.officeCrawl) {
+    state.officeCrawl.elapsed += dt * 1000;
+    if (state.officeCrawl.elapsed >= OFFICE_CRAWL_MS) {
+      startCampaignStage({ checkpoint: "vent", hp: player.hp }, now);
+      beginArrival(VENT_ENTRY);
+    }
+    return;
+  }
+  if (state.arrival) {
+    updateArrival(dt);
+    return;
+  }
   if (state.mode === "boss") {
     updateBoss(dt, now);
     updateParticles(dt);
@@ -1245,11 +1563,23 @@ function update(dt, now) {
     updateBossEntry(dt, now);
     return;
   }
-  updateGateSlide(dt, now);
+  if (state.roof?.departure) {
+    updateRoofDeparture(dt);
+    return;
+  }
+  if (state.stage === PROLOGUE_STAGE) updateGateSlide(dt, now);
   if (now < state.respawnUntil) {
     stabilizeActors();
   }
+  const previousX = player.x;
+  if (state.stage === TOWER_STAGE) updateTowerPlatforms(dt);
   updatePlayer(dt, now);
+  const traveled = Math.abs(player.x - previousX);
+  const walking = player.grounded && traveled > 0 && Math.abs(player.vx) > 25;
+  state.walkDistance = walking ? (state.walking ? state.walkDistance : 0) + traveled : 0;
+  state.walking = walking;
+  if (state.roof) updateRoofEncounters(dt);
+  if (state.vent) updateVentWaves(dt);
   updateEnemies(dt, now);
   updateAttacks(dt);
   updateProjectiles(dt, now);
@@ -1257,13 +1587,193 @@ function update(dt, now) {
   updateHat(dt);
   updateEnemyAreas(dt, now);
   updateParticles(dt);
-  updateCheckpoint();
   const centerX = player.x + player.w / 2;
-  if (state.running && state.runCheckpoint.checkpoint === "boss" && player.grounded && centerX >= BOSS_ENTRANCE.x + 12) {
-    beginBossEntry();
+  if (state.running) {
+    if (state.roof) {
+      if (player.grounded && centerX >= PILOT_TRIGGER_X && state.roof.shutters.every(({ progress }) => progress === 1)) {
+        state.runCheckpoint = { checkpoint: "pilot", hp: player.hp };
+        writeSave(state.runCheckpoint);
+        startBossBattle(now, "pilot");
+        return;
+      }
+    } else if (state.vent) {
+      if (ventCleared() && player.grounded && Math.abs(centerX - VENT_PANEL) < 70 &&
+          (pressed.has("ArrowDown") || pressed.has("KeyS"))) beginBossEntry(VENT_HATCH);
+    } else if (state.stage === TOWER_STAGE) {
+      if (player.grounded && player.y + player.h === TOWER_TOP && centerX >= TOWER_EXIT.x + 12) beginBossEntry(TOWER_EXIT);
+    } else if (player.grounded && centerX >= BOSS_ENTRANCE.x + 12) {
+      beginBossEntry(BOSS_ENTRANCE);
+    }
   }
-  const targetX = clamp(player.x - W * 0.36, 0, WORLD_W - W);
+  const targetX = clamp(player.x - W * 0.36, 0, state.stage.width - W);
   state.cameraX += (targetX - state.cameraX) * (1 - Math.exp(-dt * 7));
+  if (Math.abs(state.cameraX - targetX) < 0.1) state.cameraX = targetX;
+  if (state.stage === TOWER_STAGE) {
+    const targetY = clamp(player.y + player.h - 345, TOWER_STAGE.ceiling, 0);
+    state.cameraY += (targetY - state.cameraY) * (1 - Math.exp(-dt * 8));
+    if (Math.abs(state.cameraY - targetY) < 0.1) state.cameraY = targetY;
+  }
+}
+
+function startCampaignStage(checkpoint, now) {
+  state.runCheckpoint = checkpoint;
+  writeSave(checkpoint);
+  resetWorld(true, now);
+  state.running = true;
+}
+
+function beginArrival(door) {
+  state.arrival = { door, elapsed: 0, toX: player.x };
+  player.x = door.x + (door.w - player.w) / 2;
+  if (state.roof) state.roof.elapsed = 440;
+}
+
+function updateArrival(dt) {
+  const arrival = state.arrival;
+  arrival.elapsed += dt * 1000;
+  const from = arrival.door.x + (arrival.door.w - player.w) / 2;
+  const step = smooth01((arrival.elapsed - 110) / 570);
+  player.x = from + (arrival.toX - from) * step;
+  if (arrival.elapsed >= ARRIVAL_MS) state.arrival = null;
+}
+
+function ventCleared() {
+  return state.vent.next === VENT_WAVES.length && !state.vent.pending.length &&
+    state.enemies.every((enemy) => !enemy.alive);
+}
+
+function updateVentWaves(dt) {
+  const vent = state.vent;
+  vent.elapsed += dt * 1000;
+  const x = player.x + player.w / 2;
+  while (x >= VENT_WAVES[vent.next]?.at) {
+    const { doors, rightFirst } = VENT_WAVES[vent.next++];
+    const order = rightFirst ? [doors[1], doors[0]] : doors;
+    for (const [i, door] of order.entries()) vent.pending.push({ x: door, doors, at: vent.elapsed + 430 + i * 1220 });
+  }
+  vent.pending = vent.pending.filter((entry) => {
+    if (vent.elapsed < entry.at) return true;
+    if (Math.abs(entry.x - x) < 105) {
+      entry.x = entry.doors.find((door) => door !== entry.x);
+      entry.at = vent.elapsed + 460;
+      return true;
+    }
+    const enemy = createEnemy({ centerX: entry.x, spawnBottom: GROUND, kind: "sprinter", behavior: "dash",
+      facing: Math.sign(x - entry.x), hp: 2, crawling: true, arenaMin: 0, arenaMax: VENT_WIDTH });
+    state.enemies.push(enemy);
+    vent.doors.set(entry.x, vent.elapsed);
+    return false;
+  });
+}
+
+function updateTowerPlatforms(dt) {
+  state.towerElapsed += dt;
+  for (const platform of TOWER_STAGE.platforms) {
+    if (!platform.travel) continue;
+    const x = platform.baseX + platform.travel * Math.sin(state.towerElapsed * (platform.y > 0 ? 1.32 : -1.16));
+    const dx = x - platform.x;
+    if (player.grounded && supportPlatform(player) === platform) player.x += dx;
+    for (const enemy of state.enemies) {
+      if (enemy.spawnBottom !== platform.y) continue;
+      if (enemy.grounded) enemy.x += dx;
+      enemy.arenaMin += dx;
+      enemy.arenaMax += dx;
+    }
+    for (const pickup of state.pickups) {
+      if (pickup.vy === 0 && pickup.y + pickup.h === platform.y && pickup.x + pickup.w > platform.x &&
+          pickup.x < platform.x + platform.w) pickup.x += dx;
+    }
+    platform.x = x;
+  }
+}
+
+function queueRoofArrival(roof, x, delay, heavy = false) {
+  const warnAt = roof.elapsed + delay;
+  roof.pending.push({ x, heavy, warnAt, spawnAt: warnAt + ROOF_DOOR_WARNING });
+}
+
+function roofRoomCleared(index) {
+  return state.roof.active === index && !state.roof.pending.length &&
+    !state.enemies.some((enemy) => enemy.alive && enemy.roofRoom === index);
+}
+
+function updateRoofEncounters(dt) {
+  const roof = state.roof;
+  roof.elapsed += dt * 1000;
+  for (const shutter of roof.shutters) {
+    shutter.progress = approach(shutter.progress, shutter.target, dt * 1000 / GATE_SLIDE_MS);
+  }
+  const heroX = player.x + player.w / 2;
+  if (roof.active === null && player.x >= ROOF_ENCOUNTERS[roof.next]?.enter) {
+    roof.active = roof.next++;
+    const previous = roof.shutters[roof.active - 1];
+    if (previous) previous.target = 0;
+    state.enemies = state.enemies.filter((enemy) => enemy.roofRoom >= roof.active);
+    state.enemyAreas = [];
+    state.hintPractice.delete("slam");
+    roof.switchHeld = 0;
+    const encounter = ROOF_ENCOUNTERS[roof.active];
+    for (const [door, delay, heavy] of encounter.waves) queueRoofArrival(roof, encounter.doors[door], delay, heavy);
+  }
+  if (roof.active === null) return;
+
+  const encounter = ROOF_ENCOUNTERS[roof.active];
+  const previous = roof.shutters[roof.active - 1];
+  let liveRunners = state.enemies.filter((enemy) => enemy.alive && enemy.behavior === "dash").length;
+  roof.pending = roof.pending.filter((entry) => {
+    if (roof.elapsed < entry.spawnAt || (!entry.heavy && liveRunners >= (roof.active === 2 ? 5 : 4))) return true;
+    if (Math.abs(heroX - entry.x) < 94) {
+      // Reassign a camped doorway and telegraph the new entrance before spawning.
+      entry.x = encounter.doors.reduce((far, x) => Math.abs(x - heroX) > Math.abs(far - heroX) ? x : far);
+      entry.warnAt = roof.elapsed;
+      entry.spawnAt = entry.warnAt + ROOF_DOOR_WARNING;
+      return true;
+    }
+    const enemy = createEnemy({ centerX: entry.x, spawnBottom: GROUND,
+      roofRoom: roof.active,
+      kind: entry.heavy ? "shield" : "sprinter", hp: entry.heavy ? 5 : 2,
+      armored: entry.heavy, behavior: entry.heavy ? "heavy" : "dash", dropsHealth: entry.heavy,
+      arenaMin: previous ? previous.x + previous.w : 0, arenaMax: encounter.exit });
+    enemy.facing = Math.sign(heroX - entry.x);
+    enemy.dashDirection = enemy.facing;
+    state.enemies.push(enemy);
+    if (!entry.heavy) liveRunners++;
+    roof.openedDoors.set(entry.x, roof.elapsed);
+    spawnDust(entry.x, GROUND - 5, 6, 0.75);
+    return false;
+  });
+  if (roofRoomCleared(roof.active)) {
+    if (encounter.control) {
+      const holding = downHeld() && player.grounded && player.y + player.h === ROOF_CONTROL_Y &&
+        Math.abs(heroX - encounter.control) <= 57;
+      roof.switchHeld = holding ? Math.min(ROOF_SWITCH_HOLD, roof.switchHeld + dt * 1000) : 0;
+      if (roof.switchHeld < ROOF_SWITCH_HOLD) return;
+    }
+    roof.shutters[roof.active].target = 1;
+    if (previous) previous.target = 1;
+    roof.active = null;
+    if (roof.next < ROOF_ENCOUNTERS.length) {
+      state.runCheckpoint = { checkpoint: "roof", section: roof.next, hp: player.hp };
+      writeSave(state.runCheckpoint);
+    }
+    playSound("gate");
+  }
+}
+
+function updateRoofDeparture(dt) {
+  const departure = state.roof.departure;
+  departure.elapsed += dt * 1000;
+  const board = travel01((departure.elapsed - 90) / (ROOF_BOARD_MS - 90));
+  player.x = departure.fromX + (ROOF_EXIT - player.w / 2 - departure.fromX) * board;
+  const target = clamp(player.x - W * 0.41, PILOT_ARENA_X, ROOF_WIDTH - W);
+  state.cameraX += (target - state.cameraX) * (1 - Math.exp(-dt * 4.5));
+  if (departure.elapsed < ROOF_DEPARTURE_MS) return;
+  state.roof.completed = true;
+  state.running = false;
+  clearInputState();
+  writeCampaignProgress({ ...state.campaign, officeCompleted: true });
+  playSound("checkpoint");
+  ui.victory.showModal();
 }
 
 function markHintPractice(action, now) {
@@ -1271,6 +1781,25 @@ function markHintPractice(action, now) {
 }
 
 function activeLevelHint(now) {
+  if (state.vent) {
+    if (ventCleared() && Math.abs(player.x + player.w / 2 - VENT_PANEL) < 220) return ventSwitchHint;
+    if (player.x < 520 && !state.hintPractice.has("tail")) return instructions.find(({ action }) => action === "tail");
+    return null;
+  }
+  if (state.roof) {
+    const active = state.roof.active;
+    const control = ROOF_ENCOUNTERS[active]?.control;
+    if (control && roofRoomCleared(active) && Math.abs(player.x + player.w / 2 - control) < 215) return roofSwitchHint;
+    const heavy = state.enemies.find((enemy) => enemy.alive && enemy.behavior === "heavy" && enemy.roofRoom === active &&
+      Math.abs(enemy.x - player.x) < 305);
+    const usedAt = state.hintPractice.get("slam");
+    return heavy && (usedAt === undefined || now - usedAt >= HINT_RETRY_DELAY)
+      ? instructions.find(({ action }) => action === "slam") : null;
+  }
+  if (state.stage === TOWER_STAGE) {
+    return player.y + player.h >= 315 && !state.hintPractice.has("doubleJump")
+      ? instructions.find(({ action }) => action === "doubleJump") : null;
+  }
   const atGate = player.x + player.w >= obstacles[0].x - 55 && player.x < obstacles[0].x;
   for (const hint of instructions) {
     const target = hint.target && state.enemies.find((enemy) => enemy.gatekeeper && enemy.behavior === hint.target);
@@ -1286,25 +1815,30 @@ function activeLevelHint(now) {
 }
 
 function updateContextHint(now) {
-  if (!state.running || state.bossEntry) {
+  if (!state.running || state.bossEntry || state.arrival || state.officeCrawl || state.roof?.departure) {
     ui.hint.hidden = true;
     state.hintShown = null;
     return;
   }
   const boss = state.mode === "boss" ? state.boss : null;
-  const hint = boss
-    ? (boss.lastHitAt === null || boss.missStreak >= 2 ? bossHint : null)
-    : activeLevelHint(now);
+  const hint = boss ? activeBossHint(boss, now) : activeLevelHint(now);
+  if (boss) setTouchLabel(bossHint.button, hint === bossHoldHint ? bossHoldHint.title : bossHint.title);
   if (hint !== state.hintShown) {
     state.hintShown = hint;
     state.hintSince = now;
   }
-  if (!hint || (boss?.reveal && now - boss.startedAt < 300)) {
+  if (!hint) {
     ui.hint.hidden = true;
     return;
   }
   const keycaps = mobileLandscapeQuery?.matches && hint.touchKeys ? hint.touchKeys : hint.keys;
   showContextHint(now - state.hintSince, hint.title, keycaps, boss ? bossHeroPose(boss, now).actor : player);
+}
+
+function activeBossHint(boss, now) {
+  const next = boss.notes.find((note) => !note.hit && !note.missed);
+  if (boss.holding || (next?.hold && next.hitAt - now < 940)) return bossHoldHint;
+  return boss.lastHitAt === null || boss.missStreak >= 2 ? bossHint : null;
 }
 
 function showContextHint(elapsed, title, keycaps, actor) {
@@ -1329,10 +1863,10 @@ function positionContextHint(actor) {
   const hudBottom = ui.hud.getBoundingClientRect().bottom;
   const scaleX = bounds.width / W;
   const scaleY = bounds.height / H;
-  const worldY = state.mode === "level" && mobileLandscapeQuery?.matches ? MOBILE_WORLD_Y : 0;
-  const viewX = state.mode === "level" ? state.cameraX : 0;
+  const worldY = state.mode === "level" ? levelWorldOffset() : 0;
+  const viewX = state.mode === "level" ? Math.round(state.cameraX) : 0;
   const heroX = bounds.left + (actor.x - viewX + actor.w * 0.22) * scaleX;
-  const heroY = bounds.top + (actor.y + worldY) * scaleY;
+  const heroY = bounds.top + (actor.y + worldY - (state.mode === "level" ? Math.round(state.cameraY) : 0)) * scaleY;
   if (heroY < bounds.top - actor.h * scaleY || heroY > bounds.bottom) {
     ui.hint.hidden = true;
     return;
@@ -1352,18 +1886,20 @@ function updatePlayer(dt, now) {
     const left = keys.has("KeyA") || keys.has("ArrowLeft");
     const right = keys.has("KeyD") || keys.has("ArrowRight");
     const direction = Number(right) - Number(left);
-    setCrouching(player.grounded && downHeld());
+    setCrouching(!!state.vent || player.grounded && downHeld());
     if (direction !== 0) {
       player.facing = direction;
       player.vx += direction * (player.crouching ? 650 : 1250) * dt;
       player.vx = clamp(player.vx, player.crouching ? -115 : -330, player.crouching ? 115 : 330);
+    } else if (player.grounded && player.vy >= 0) {
+      player.vx = 0;
     } else {
       player.vx = approach(player.vx, 0, 1450 * dt);
     }
 
     const jumpPressed = pressed.has("KeyW") || pressed.has("ArrowUp");
     const blockedByLowCeiling = player.crouching && !canStandHere(player.x, player.y);
-    if (jumpPressed && player.jumpsUsed < 2 && !blockedByLowCeiling) {
+    if (!state.vent && jumpPressed && player.jumpsUsed < 2 && !blockedByLowCeiling) {
       setCrouching(false);
       if (player.jumpsUsed === 1) markHintPractice("doubleJump", now);
       playSound(player.jumpsUsed === 0 ? "jump" : "doubleJump");
@@ -1377,14 +1913,17 @@ function updatePlayer(dt, now) {
   player.vy += 1450 * dt;
   player.vy = Math.min(player.vy, 820);
   moveBody(player, dt);
-  const passage = lowCeilings[0];
-  if (player.crouching && player.x > previousX && player.x + player.w > passage.x && player.x < passage.x + passage.w) {
+  const passage = state.stage.lowCeilings[0];
+  if (passage && player.crouching && player.x > previousX && player.x + player.w > passage.x && player.x < passage.x + passage.w) {
     markHintPractice("crawl", now);
   }
   if (player.grounded) player.jumpsUsed = 0;
 
   if (player.slam && player.grounded) finishSlam();
-  if (player.y > H + 100) damagePlayer(100, now);
+  if (player.y > H + 100) {
+    player.invulnerableUntil = 0;
+    damagePlayer(100, now);
+  }
 }
 
 function canStandHere(x, y) {
@@ -1395,7 +1934,7 @@ function canStandHere(x, y) {
     w: player.w,
     h: player.standingH,
   };
-  return !lowCeilings.some((ceiling) => rectsOverlap(standingBounds, ceiling));
+  return !state.stage.lowCeilings.some((ceiling) => rectsOverlap(standingBounds, ceiling));
 }
 
 function setCrouching(shouldCrouch) {
@@ -1415,12 +1954,12 @@ function setCrouching(shouldCrouch) {
 function moveBody(body, dt) {
   const previousX = body.x;
   body.x += body.vx * dt;
-  body.x = clamp(body.x, 0, WORLD_W - body.w);
+  body.x = clamp(body.x, 0, state.stage.width - body.w);
   if (body !== player && Number.isFinite(body.arenaMin) && Number.isFinite(body.arenaMax)) {
     body.x = clamp(body.x, body.arenaMin, body.arenaMax - body.w);
   }
   if (body === player && !player.crouching) {
-    for (const ceiling of lowCeilings) {
+    for (const ceiling of state.stage.lowCeilings) {
       if (!rectsOverlap(body, ceiling)) continue;
       if (previousX + body.w <= ceiling.x) {
         body.x = ceiling.x - body.w;
@@ -1432,8 +1971,7 @@ function moveBody(body, dt) {
       body.vx = 0;
     }
   }
-  for (const obstacle of obstacles) {
-    if (state.doorOpen) continue;
+  for (const obstacle of closedObstacles()) {
     if (!rectsOverlap(body, obstacle)) continue;
     if (previousX + body.w <= obstacle.x) {
       body.x = obstacle.x - body.w;
@@ -1457,15 +1995,16 @@ function moveBody(body, dt) {
 
   const previousBottom = body.y + body.h;
   body.y += body.vy * dt;
-  if (body === player && body.y < CEILING) {
-    body.y = CEILING;
+  const ceiling = state.stage.ceiling ?? CEILING;
+  if (body === player && body.y < ceiling) {
+    body.y = ceiling;
     body.vy = Math.max(0, body.vy);
   }
   body.grounded = false;
 
   if (body.vy >= 0) {
-    for (const platform of platforms) {
-      if (body === player && performance.now() < player.dropThroughUntil && platform.y < GROUND) continue;
+    for (const platform of state.stage.platforms) {
+      if (body === player && !platform.noDrop && performance.now() < player.dropThroughUntil && platform.y < GROUND) continue;
       const bottom = body.y + body.h;
       const withinX = body.x + body.w > platform.x && body.x < platform.x + platform.w;
       if (withinX && previousBottom <= platform.y && bottom >= platform.y) {
@@ -1486,15 +2025,18 @@ function fireEnemyShot(enemy, now) {
     ? 350
     : player.y + player.h / 2;
   const shotDistance = Math.hypot(targetX - originX, targetY - originY) || 1;
+  const dx = (targetX - originX) / shotDistance;
+  const dy = (targetY - originY) / shotDistance;
   state.enemyProjectiles.push({
     x: originX,
     y: originY,
-    vx: ((targetX - originX) / shotDistance) * ENEMY_SHOT_SPEED,
-    vy: ((targetY - originY) / shotDistance) * ENEMY_SHOT_SPEED,
+    vx: dx * ENEMY_SHOT_SPEED,
+    vy: dy * ENEMY_SHOT_SPEED,
     r: 7,
     distance: 0,
     maxDistance: ENEMY_SHOT_RANGE,
   });
+  enemy.muzzle = { x: originX + dx * 23, y: originY + dy * 23, until: now + 100 };
   enemy.warningUntil = now + 90;
   enemy.attackUntil = now + 95;
   playSound("enemyShot");
@@ -1520,10 +2062,10 @@ function updateSprinter(enemy, active, distance, sameLane, meleeRange, dt, now) 
   if (now < enemy.warningUntil) {
     enemy.vx = 0;
   } else if (now < enemy.dashUntil) {
-    enemy.vx = enemy.dashDirection * dashSpeed;
+    enemy.vx = enemy.dashDirection * dashSpeed * (enemy.crawling ? 0.53 : 1);
   } else if (active && gap > meleeRange) {
     enemy.facing = Math.sign(distance);
-    enemy.vx = enemy.facing * walkSpeed;
+    enemy.vx = enemy.facing * walkSpeed * (enemy.crawling ? 0.58 : 1);
   } else {
     enemy.vx = active ? 0 : approach(enemy.vx, 0, 700 * dt);
     if (active && sameLane && gap <= meleeRange && now >= enemy.nextAttack) {
@@ -1544,7 +2086,8 @@ function updateEnemies(dt, now) {
       player.y + player.h / 2 - (enemy.y + enemy.h / 2)
     );
     const sameLane = verticalDistance < 48;
-    const detectionRange = enemy.behavior === "dash" ? DASH_ENEMY_RULES.detectionRange : 580;
+    const detectionRange = enemy.crawling ? VENT_WIDTH
+      : enemy.behavior === "dash" ? DASH_ENEMY_RULES.detectionRange : 580;
     const withinSection =
       enemy.behavior === "dash" ||
       ((!enemy.activationX || player.x >= enemy.activationX) &&
@@ -1611,6 +2154,15 @@ function updateEnemies(dt, now) {
       }
     } else if (enemy.behavior === "dash") {
       updateSprinter(enemy, active, distance, sameLane, meleeRange, dt, now);
+    } else if (enemy.behavior === "patrol") {
+      if (enemy.x <= enemy.arenaMin + 1) enemy.facing = 1;
+      if (enemy.x + enemy.w >= enemy.arenaMax - 1) enemy.facing = -1;
+      enemy.vx = enemy.facing * 71;
+      if (sameLane && Math.abs(distance) <= meleeRange && Math.sign(distance) === enemy.facing && now >= enemy.nextAttack) {
+        enemy.nextAttack = now + 1120;
+        enemy.attackUntil = now + 180;
+        damagePlayer(12, now);
+      }
     } else if (active) {
       enemy.vx = Math.abs(distance) > meleeRange ? Math.sign(distance) * 88 : 0;
       if (sameLane && Math.abs(distance) <= meleeRange && now >= enemy.nextAttack) {
@@ -1626,7 +2178,7 @@ function updateEnemies(dt, now) {
     moveBody(enemy, dt);
 
     if (rectsOverlap(player, enemy) && now >= player.invulnerableUntil) {
-      if (player.vy > 150 && player.y + player.h < enemy.y + 24) {
+      if (!state.vent && player.vy > 150 && player.y + player.h < enemy.y + 24) {
         const pushDirection =
           player.x + player.w / 2 < enemy.x + enemy.w / 2 ? -1 : 1;
         player.y = enemy.y - player.h - 2;
@@ -1676,12 +2228,12 @@ function hitEnemies(box, attack, damage, kind, direction, now) {
 }
 
 function enemyProtectedByClosedDoor(enemy, attackKind) {
-  if (state.doorOpen || attackKind === "hat") return false;
+  if (attackKind === "hat") return false;
   const playerCenterX = player.x + player.w / 2;
   const playerCenterY = player.y + player.h / 2;
   const enemyCenterX = enemy.x + enemy.w / 2;
   const enemyCenterY = enemy.y + enemy.h / 2;
-  return obstacles.some((obstacle) => {
+  return closedObstacles().some((obstacle) => {
     const oppositeSides =
       (playerCenterX <= obstacle.x && enemyCenterX >= obstacle.x + obstacle.w) ||
       (enemyCenterX <= obstacle.x && playerCenterX >= obstacle.x + obstacle.w);
@@ -1697,7 +2249,7 @@ function updateProjectiles(dt, now) {
     projectile.x += dx;
     projectile.y += dy;
     projectile.distance += Math.hypot(dx, dy);
-    if (!state.doorOpen && obstacles.some((obstacle) => circleRectOverlap(projectile, obstacle))) {
+    if (closedObstacles().some((obstacle) => circleRectOverlap(projectile, obstacle))) {
       projectile.distance = projectile.maxDistance;
       spawnDust(projectile.x, projectile.y, 5, 0.6);
       continue;
@@ -1705,7 +2257,7 @@ function updateProjectiles(dt, now) {
     for (const enemy of state.enemies) {
       if (!enemy.alive || projectile.distance >= projectile.maxDistance) continue;
       if (circleRectOverlap(projectile, enemy)) {
-        damageEnemy(enemy, 1, "spit", Math.sign(projectile.vx), now);
+        damageEnemy(enemy, 1, "shot", Math.sign(projectile.vx), now);
         projectile.distance = projectile.maxDistance;
       }
     }
@@ -1717,7 +2269,7 @@ function updateProjectiles(dt, now) {
     projectile.x += dx;
     projectile.y += dy;
     projectile.distance += Math.hypot(dx, dy);
-    if (!state.doorOpen && obstacles.some((obstacle) => circleRectOverlap(projectile, obstacle))) {
+    if (closedObstacles().some((obstacle) => circleRectOverlap(projectile, obstacle))) {
       projectile.distance = projectile.maxDistance;
       continue;
     }
@@ -1727,22 +2279,11 @@ function updateProjectiles(dt, now) {
     }
   }
 
-  state.projectiles = state.projectiles.filter(
-    (shot) =>
-      shot.distance < shot.maxDistance &&
-      shot.x > 0 &&
-      shot.x < WORLD_W &&
-      shot.y > 0 &&
-      shot.y < H
-  );
-  state.enemyProjectiles = state.enemyProjectiles.filter(
-    (shot) =>
-      shot.distance < shot.maxDistance &&
-      shot.x > 0 &&
-      shot.x < WORLD_W &&
-      shot.y > 0 &&
-      shot.y < H
-  );
+  const top = state.stage.ceiling ?? 0;
+  const inFlight = (shot) => shot.distance < shot.maxDistance &&
+    shot.x > 0 && shot.x < state.stage.width && shot.y > top && shot.y < H;
+  state.projectiles = state.projectiles.filter(inFlight);
+  state.enemyProjectiles = state.enemyProjectiles.filter(inFlight);
 }
 
 function updateEnemyAreas(dt, now) {
@@ -1767,7 +2308,7 @@ function updatePickups(dt) {
     pickup.vy += 850 * dt;
     const previousBottom = pickup.y + pickup.h;
     pickup.y += pickup.vy * dt;
-    for (const platform of platforms) {
+    for (const platform of state.stage.platforms) {
       const bottom = pickup.y + pickup.h;
       if (
         pickup.x + pickup.w > platform.x &&
@@ -1781,15 +2322,17 @@ function updatePickups(dt) {
       }
     }
     pickup.age += dt * 1000;
-    if (!pickup.collected && player.hp < 100 && rectsOverlap(player, pickup)) {
+    const ammo = pickup.kind === "ammo";
+    if (!pickup.collected && (ammo ? player.ammo < 3 : player.hp < 100) && rectsOverlap(player, pickup)) {
       pickup.collected = true;
-      player.hp = Math.min(100, player.hp + 25);
+      if (ammo) player.ammo = 3;
+      else player.hp = Math.min(100, player.hp + 25);
       playSound("pickup");
       updateHud();
       spawnDust(pickup.x + pickup.w / 2, pickup.y + pickup.h / 2, 8, 0.8);
     }
   }
-  state.pickups = state.pickups.filter((pickup) => !pickup.collected && pickup.age < 12000);
+  state.pickups = state.pickups.filter((pickup) => !pickup.collected && (pickup.persistent || pickup.age < 12000));
 }
 
 function updateHat(dt) {
@@ -1895,29 +2438,19 @@ function damagePlayer(amount, now) {
   player.vy = -230;
   updateHud();
   if (player.hp <= 0) {
-    state.running = false;
-    ui.defeat.showModal();
+    startKnockout("player", now);
   }
 }
 
-function updateCheckpoint() {
-  if (state.runCheckpoint.checkpoint === "boss" || player.x < 4800) return;
-  state.runCheckpoint = { checkpoint: "boss", x: 4800 };
-  writeSave({ checkpoint: "boss", x: 4800 });
-  player.hp = Math.max(player.hp, 70);
-  player.ammo = 3;
-  playSound("checkpoint");
-  updateHud();
-}
-
-function beginBossEntry() {
-  const targetX = BOSS_ENTRANCE.x + (BOSS_ENTRANCE.w - player.w) / 2;
-  state.bossEntry = { elapsed: 0, fromX: player.x, targetX, hatOn: !state.hat };
+function beginBossEntry(door) {
+  const targetX = door.x + (door.w - player.w) / 2;
+  const travel = Math.max(435, Math.abs(targetX - player.x) * (state.vent ? 5.2 : 3.6));
+  state.bossEntry = { door, elapsed: 0, fromX: player.x, targetX, travel, duration: travel + 400, hatOn: !state.hat };
   state.message = "";
   player.vx = 0;
   player.vy = 0;
   player.slam = false;
-  setCrouching(false);
+  if (!state.vent) setCrouching(false);
   player.facing = Math.sign(targetX - player.x) || 1;
   clearInputState();
   playSound("gate");
@@ -1926,20 +2459,60 @@ function beginBossEntry() {
 function updateBossEntry(dt, now) {
   const entry = state.bossEntry;
   entry.elapsed += dt * 1000;
-  const distance = clamp(entry.elapsed / (BOSS_ENTRY_MS * 0.53), 0, 1);
+  const distance = smooth01((entry.elapsed - 65) / entry.travel);
   player.x = entry.fromX + (entry.targetX - entry.fromX) * distance;
-  if (entry.elapsed >= BOSS_ENTRY_MS) startBossBattle(now, true);
+  if (entry.elapsed < entry.duration) return;
+  if (state.stage === PROLOGUE_STAGE) {
+    startCampaignStage({ checkpoint: "tower", hp: player.hp }, now);
+    beginArrival(TOWER_ENTRY);
+  } else if (state.vent) {
+    startCampaignStage({ checkpoint: "roof", hp: player.hp }, now);
+    beginArrival(ROOF_HATCH);
+  } else {
+    state.runCheckpoint = { checkpoint: "boss", x: BOSS_ENTRANCE.x - 50 };
+    writeSave(state.runCheckpoint);
+    showBossBriefing(now);
+  }
 }
 
-function createBossState(now) {
+function showBossBriefing(now, variant) {
+  startBossBattle(now, variant);
+  state.running = false;
+  document.getElementById("bossBriefingTitle").textContent = bossName(state.boss);
+  ui.bossBriefing.showModal();
+}
+
+function bossName(boss) {
+  return boss.variant === "pilot" ? "Техно-ниндзя" : "Босс";
+}
+
+function startBriefedBattle() {
+  if (!ui.bossBriefing.open || portraitQuery?.matches) return;
+  ui.bossBriefing.close();
+  ensureAudio();
+  clearInputState();
+  const now = performance.now();
+  state.boss.startedAt = now;
+  state.boss.pausedAt = null;
+  state.running = true;
+  state.lastTime = now;
+  updateSoundtrack(now);
+}
+
+function createBossState(now, variant = "director") {
+  const maxHp = variant === "pilot" ? 280 : BOSS_HP;
   return {
-    hp: 120,
-    maxHp: 120,
+    variant,
+    score: variant === "pilot" ? PILOT_SCORE : DIRECTOR_SCORE,
+    tapSustain: variant === "pilot" ? 0.36 : 0.34,
+    hp: maxHp,
+    maxHp,
     startedAt: now,
     pausedAt: null,
-    nextBeatAt: now + BOSS_COUNT_IN_BEATS * BOSS_BEAT_MS,
-    beatIndex: 0,
+    noteCursor: 0,
     notes: [],
+    holding: null,
+    regrabUntil: null,
     combo: 0,
     lastGrade: "",
     gradeUntil: 0,
@@ -1948,17 +2521,22 @@ function createBossState(now) {
     lastHitDamage: 0,
     lastMissAt: null,
     missStreak: 0,
-    reveal: false,
     defeated: false,
   };
 }
 
-function startBossBattle(now = performance.now(), reveal = false) {
-  stopSoundtrack();
+function startBossBattle(now = performance.now(), variant = "director") {
+  const pilot = variant === "pilot";
+  stopSoundtrack(pilot ? 0.073 : 0.008);
   state.mode = "boss";
-  state.boss = createBossState(now);
-  state.boss.reveal = reveal;
+  syncTouchLabels(true);
+  state.boss = createBossState(now + (pilot ? 120 : 0), variant);
+  if (pilot) {
+    state.boss.viewFromX = state.cameraX;
+    state.boss.heroFromX = player.x + player.w / 2;
+  }
   state.bossEntry = null;
+  state.knockout = null;
   state.attacks = [];
   state.projectiles = [];
   state.enemyProjectiles = [];
@@ -1966,7 +2544,7 @@ function startBossBattle(now = performance.now(), reveal = false) {
   state.pickups = [];
   state.particles = [];
   state.hat = null;
-  state.cameraX = 0;
+  state.cameraX = pilot ? PILOT_ARENA_X : 0;
   clearInputState();
   player.facing = 1;
   player.vx = 0;
@@ -1983,9 +2561,9 @@ function startBossBattle(now = performance.now(), reveal = false) {
 
 function syncBossTimeline(now) {
   const boss = state.boss;
-  if (!boss || boss.defeated) return;
+  if (!boss || state.knockout) return;
   if (!state.running || document.hidden) {
-    boss.pausedAt ??= now;
+    boss.pausedAt ??= bossPresentationTime(now);
     return;
   }
   if (boss.pausedAt === null) return;
@@ -1993,11 +2571,12 @@ function syncBossTimeline(now) {
   const delay = now - boss.pausedAt;
   boss.pausedAt = null;
   boss.startedAt += delay;
-  boss.nextBeatAt += delay;
   for (const note of boss.notes) {
     note.hitAt += delay;
-    if (note.hit) note.leadAt += delay;
+    note.endAt += delay;
+    if (note.missAt !== undefined) note.missAt += delay;
   }
+  if (boss.holding) boss.regrabUntil = now + 250;
   for (const field of ["gradeUntil", "hitFlashUntil"]) {
     if (boss[field]) boss[field] += delay;
   }
@@ -2006,68 +2585,132 @@ function syncBossTimeline(now) {
   if (state.message) state.messageUntil += delay;
 }
 
+function queueBossNotes(boss, now) {
+  const { chart, stepMs, steps } = boss.score;
+  while (true) {
+    const id = boss.noteCursor;
+    const entry = chart[id % chart.length];
+    const step = BOSS_INTRO_STEPS + Math.floor(id / chart.length) * steps + entry.step;
+    const hitAt = boss.startedAt + step * stepMs;
+    if (hitAt - now > BOSS_NOTE_TRAVEL) break;
+    boss.notes.push({ ...entry, id, hitAt, endAt: hitAt + entry.hold * stepMs,
+      soundStep: step, accepted: false, hit: false, missed: false });
+    boss.noteCursor += 1;
+  }
+}
+
 function updateBoss(dt, now) {
   const boss = state.boss;
   if (!boss || boss.defeated) return;
-  while (now + BOSS_NOTE_TRAVEL >= boss.nextBeatAt) {
-    const patternStep = boss.beatIndex % BOSS_PHRASE_BEATS;
-    if (patternStep < BOSS_TARGET_BEATS) {
-      boss.notes.push({
-        hitAt: boss.nextBeatAt,
-        beatIndex: boss.beatIndex,
-        hit: false,
-        missed: false,
-      });
+  if (boss.variant === "pilot" && !boss.bladeDrawn && now - boss.startedAt >= 510) {
+    boss.bladeDrawn = true;
+    playSound("blade");
+  }
+  queueBossNotes(boss, now);
+  if (boss.holding) {
+    if (boss.regrabUntil !== null) {
+      if (now > boss.regrabUntil) failBossNote(boss.holding, "УДЕРЖИВАЙ", now);
+    } else if (keys.has("KeyJ") && now >= boss.holding.endAt) {
+      finishBossNote(boss.holding, now);
+    } else if (!keys.has("KeyJ")) {
+      releaseBossHold(now);
     }
-    boss.nextBeatAt += BOSS_BEAT_MS;
-    boss.beatIndex += 1;
   }
 
   for (const note of boss.notes) {
-    if (!note.hit && !note.missed && now - note.hitAt > BOSS_HIT_WINDOW) {
-      note.missed = true;
-      missBossBeat(8, "МИМО", now);
-      if (!state.running) break;
-    }
+    if (!state.running) break;
+    if (note === boss.holding || note.hit || note.missed || now - note.hitAt <= note.window) continue;
+    failBossNote(note, "МИМО", now);
   }
-  boss.notes = boss.notes.filter((note) => now - note.hitAt < 420);
+  boss.notes = boss.notes.filter((note) => now - Math.max(note.endAt, note.missAt ?? 0) < 420);
 }
 
 function bossHit(now = performance.now()) {
   const boss = state.boss;
   if (!boss || boss.defeated || !state.running || document.hidden) return;
   syncBossTimeline(now);
+  const inputTime = now;
+  now = bossPresentationTime(inputTime);
+  queueBossNotes(boss, now);
+  if (boss.holding) {
+    if (boss.regrabUntil !== null) {
+      if (now > boss.regrabUntil) {
+        failBossNote(boss.holding, "УДЕРЖИВАЙ", now);
+      } else {
+        boss.regrabUntil = null;
+        if (now >= boss.holding.endAt) finishBossNote(boss.holding, now);
+        else updateSoundtrack(inputTime);
+      }
+    }
+    return;
+  }
   let best = null;
   let bestDelta = Infinity;
   for (const note of boss.notes) {
     if (note.hit || note.missed) continue;
     const delta = Math.abs(note.hitAt - now);
-    if (delta < bestDelta) {
+    if (delta <= note.window && delta < bestDelta) {
       best = note;
       bestDelta = delta;
     }
   }
-  if (!best || bestDelta > BOSS_HIT_WINDOW) {
+  if (!best) {
+    const firstHitAt = boss.startedAt + BOSS_INTRO_STEPS * boss.score.stepMs;
+    if (now < firstHitAt - boss.score.chart[0].window) return;
     missBossBeat(3, "НЕ В ТАКТ", now);
     return;
   }
-  best.hit = true;
+  best.perfect = bestDelta <= Math.min(70, best.window * 0.63);
+  best.accepted = true;
+  if (best.hold) {
+    boss.holding = best;
+    boss.missStreak = 0;
+    updateSoundtrack(inputTime);
+  } else finishBossNote(best, now);
+}
+
+function releaseBossHold(now) {
+  const boss = state.boss;
+  const note = boss?.holding;
+  if (!note || boss.regrabUntil !== null) return;
+  if (now >= note.endAt - BOSS_HOLD_GRACE) finishBossNote(note, now);
+  else failBossNote(note, "РАНО ОТПУСТИЛ", now);
+}
+
+function failBossNote(note, grade, now) {
+  const boss = state.boss;
+  note.missed = true;
+  note.missAt = now;
+  if (boss.holding === note) {
+    boss.holding = null;
+    boss.regrabUntil = null;
+    stopBossLead(note);
+  }
+  missBossBeat(8, grade, now);
+}
+
+function finishBossNote(note, now) {
+  const boss = state.boss;
+  if (boss.holding === note) {
+    boss.holding = null;
+    boss.regrabUntil = null;
+  }
+  note.hit = true;
   boss.combo += 1;
   boss.missStreak = 0;
-  const perfect = bestDelta <= 70;
-  best.perfect = perfect;
-  best.leadAt = best.hitAt + Math.max(0, Math.ceil((now - best.hitAt) / BOSS_STEP_MS)) * BOSS_STEP_MS;
-  const damage = perfect ? 6 + Math.min(5, Math.floor(boss.combo / 4)) : 4;
+  const damage = note.perfect ? 6 + Math.min(5, Math.floor(boss.combo / 4)) : 4;
   boss.hp = Math.max(0, boss.hp - damage);
   boss.lastHitAt = now;
   boss.lastHitDamage = damage;
   boss.hitFlashUntil = now + 120;
-  boss.lastGrade = perfect ? "ТОЧНО" : "В ТАКТ";
+  boss.lastGrade = note.perfect ? "ТОЧНО" : "В ТАКТ";
   boss.gradeUntil = now + 520;
   spawnDirectorHit(damage);
-  playSound("tail");
-  updateSoundtrack(now);
-  if (boss.hp <= 0) winBoss(now, best.leadAt);
+  updateSoundtrack(performance.now());
+  if (boss.hp <= 0) {
+    const soundEnd = note.hold ? note.endAt + 42 : note.hitAt + boss.tapSustain * 1000;
+    winBoss(now, Math.max(now, soundEnd));
+  }
 }
 
 function missBossBeat(amount, grade, now) {
@@ -2079,7 +2722,7 @@ function missBossBeat(amount, grade, now) {
   boss.gradeUntil = now + 520;
   player.hp = Math.max(0, player.hp - amount);
   playSound("bossMiss");
-  const { x, y, w } = bossHeroBounds();
+  const { x, y, w } = bossHeroBounds(boss, now);
   for (let i = 0; i < 7; i += 1) {
     state.particles.push({
       x: x + w - 20, y: y + 32, vx: random(-165, 115), vy: random(-150, -30),
@@ -2088,8 +2731,7 @@ function missBossBeat(amount, grade, now) {
   }
   updateHud();
   if (player.hp <= 0) {
-    state.running = false;
-    ui.defeat.showModal();
+    startKnockout("player", now);
   }
 }
 
@@ -2099,12 +2741,68 @@ function winBoss(now, leadAt = now) {
   boss.musicEndsAt = leadAt + 280;
   boss.lastGrade = "БОСС ПОВЕРЖЁН";
   boss.gradeUntil = now + 2400;
-  completePrologue();
-  state.message = "ПРОЛОГ ПРОЙДЕН";
-  state.messageUntil = now + 2400;
+  if (boss.variant === "director") completePrologue();
+  startKnockout("boss", now);
+}
+
+function startKnockout(loser, now) {
+  if (state.knockout) return;
+  const inArena = state.mode === "boss";
+  const actor = inArena ? bossHeroPose(state.boss, now).actor : player;
+  const foot = actor.y + actor.h;
+  const floor = inArena ? DIRECTOR_FLOOR : state.stage.platforms.reduce((nearest, platform) => (
+    actor.x + actor.w > platform.x && actor.x < platform.x + platform.w && platform.y >= foot - 5
+      ? Math.min(nearest, platform.y)
+      : nearest
+  ), H + 180);
+  state.knockout = { loser, at: now, elapsed: 0, x: actor.x + actor.w / 2, foot, floor,
+    facing: actor.facing, hatOn: !state.hat, landed: false, shown: false };
   state.running = false;
-  playSound("checkpoint");
-  ui.victory.showModal();
+  clearInputState();
+}
+
+function advanceKnockout(dt) {
+  const fall = state.knockout;
+  if (!fall || fall.shown) return;
+  const timing = KNOCKOUT_BEATS[fall.loser];
+  fall.elapsed += dt * 1000;
+  if (!fall.landed && fall.elapsed >= timing.land) {
+    fall.landed = true;
+    if (fall.floor < H) {
+      if (fall.loser === "boss") {
+        playSound("bossFall");
+        spawnDirectorCrash(fall.floor);
+      } else {
+        playSound("fall");
+        spawnDust(fall.x, fall.floor - 4, 12, 1.1);
+      }
+    }
+  }
+  if (fall.elapsed >= timing.result) {
+    fall.shown = true;
+    if (fall.loser !== "boss") ui.defeat.showModal();
+    else if (state.boss.variant === "pilot") startRoofDeparture();
+    else {
+      state.officeCrawl = { elapsed: 0 };
+      state.running = true;
+    }
+  }
+}
+
+function startRoofDeparture() {
+  state.mode = "level";
+  state.boss = null;
+  state.knockout = null;
+  state.particles = [];
+  state.roof.elapsed = Math.max(state.roof.elapsed, 440);
+  state.cameraX = PILOT_ARENA_X;
+  player.x = PILOT_ARENA_X + PILOT_HERO_X - player.w / 2;
+  player.facing = 1;
+  placeOnPlatform(player, GROUND);
+  state.roof.departure = { elapsed: 0, fromX: player.x, hatOn: true };
+  syncTouchLabels(false);
+  updateHud();
+  state.running = true;
 }
 
 function spawnDust(x, y, count, power) {
@@ -2124,10 +2822,11 @@ function spawnDust(x, y, count, power) {
 
 function spawnDirectorHit(damage) {
   const colors = ["#8f293f", "#bd3749", "#ee5e58"];
+  const x = fightingBossX() - (state.boss?.variant === "pilot" ? 14 : 58);
   for (let i = 0; i < 6 + damage; i += 1) {
     const life = random(185, 415);
     state.particles.push({
-      x: DIRECTOR_X - 58 + random(-5, 9),
+      x: x + random(-5, 9),
       y: DIRECTOR_FLOOR - 100 + random(-10, 7),
       vx: random(-165, 92),
       vy: random(-122, 18),
@@ -2139,40 +2838,89 @@ function spawnDirectorHit(damage) {
   }
 }
 
+function spawnDirectorCrash(floor) {
+  const reduced = reducedMotionQuery?.matches;
+  const colors = ["#771f37", "#a33449", "#d34b52", "#fa7363"];
+  const count = reduced ? 12 : 28;
+  const x = fightingBossX();
+  spawnDust(x - 52, floor - 4, 12, 1.4);
+  spawnDust(x + 29, floor - 4, 10, 1.5);
+  for (let i = 0; i < count; i += 1) {
+    const life = random(350, 640);
+    state.particles.push({
+      x: x + random(34, 96), y: floor - random(8, 29),
+      vx: random(-220, 202), vy: random(-205, -58), life, maxLife: life,
+      size: i % 5 === 0 ? 8 : i % 3 === 0 ? 6 : 4, color: colors[i % colors.length], floor,
+    });
+  }
+}
+
 function updateParticles(dt) {
   for (const particle of state.particles) {
     particle.x += particle.vx * dt;
     particle.y += particle.vy * dt;
     particle.vy += 220 * dt;
+    if (particle.floor !== undefined && particle.y + particle.size > particle.floor) {
+      particle.y = particle.floor - particle.size;
+      particle.vy = 0;
+      particle.vx = 0;
+    }
     particle.life -= dt * 1000;
   }
   state.particles = state.particles.filter((particle) => particle.life > 0);
 }
 
 function draw(now) {
+  drawScene(now);
+  if (displayRatio !== (window.devicePixelRatio || 1)) fitDisplay();
+  display.drawImage(sceneCanvas, 0, 0, canvas.width, canvas.height);
+}
+
+function levelWorldOffset() {
+  if (state.vent) return mobileLandscapeQuery?.matches ? -152 : -122;
+  if (state.roof?.departure) return DIRECTOR_FLOOR - GROUND;
+  return mobileLandscapeQuery?.matches ? MOBILE_WORLD_Y : 0;
+}
+
+function drawScene(now) {
   ctx.clearRect(0, 0, W, H);
+  if (portraitQuery?.matches) drawRotatePanorama(now);
   const onTitle = !ui.start.classList.contains("is-hidden");
   if (!onTitle && state.mode === "boss") {
     drawBoss(now);
     return;
   }
-  const worldY = mobileLandscapeQuery?.matches ? MOBILE_WORLD_Y : 0;
+  const worldY = levelWorldOffset();
   const progress = onTitle
     ? (state.openingAt === null ? 0 : clamp((now - state.openingAt) / OPENING_DURATION, 0, 1))
     : 1;
   const zoomProgress = progress * progress * (3 - 2 * progress);
   const zoom = OPENING_ZOOM + (1 - OPENING_ZOOM) * zoomProgress;
   const viewY = 42 + (worldY - 42) * zoomProgress;
+  const viewX = Math.round(state.cameraX);
   if (viewY > 0) sceneryRect(ctx, "#302d4d", 0, 0, W, viewY + 1);
+  if (state.vent) sceneryRect(ctx, "#10121b", 0, 0, W, H);
 
   ctx.save();
   ctx.translate(0, viewY);
   ctx.scale(zoom, zoom);
-  ctx.translate(-state.cameraX, 0);
-  drawBackground(state.cameraX, W / zoom);
-  drawPlatforms(state.cameraX, W / zoom);
-  drawObstacles();
-  drawLowCeilings();
+  const cameraY = onTitle ? 0 : Math.round(state.cameraY);
+  ctx.translate(-viewX, -cameraY);
+  if (!onTitle && state.roof) drawRoof(viewX, W / zoom, now);
+  else if (!onTitle && state.vent) drawVent(viewX, W / zoom);
+  else if (!onTitle && state.stage === TOWER_STAGE) drawStairwell(cameraY, now);
+  else {
+    drawBackground(viewX, W / zoom, now);
+    drawPlatforms(viewX, W / zoom);
+    drawObstacles();
+    drawLowCeilings();
+  }
+  if (state.vent) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(viewX, VENT_TOP, W / zoom, GROUND - VENT_TOP);
+    ctx.clip();
+  }
   drawParticles();
   drawPickups();
   drawProjectiles();
@@ -2183,12 +2931,18 @@ function draw(now) {
     ctx.globalAlpha = 1;
   }
   if (state.bossEntry) drawEnteringPlayer();
+  else if (state.arrival) drawArrivalPlayer();
+  else if (state.roof?.departure) drawBoardingPlayer();
   else drawPlayer(now);
   drawAttacks();
   drawHat(now);
+  if (state.vent) ctx.restore();
   ctx.restore();
 
-  if (state.bossEntry) drawSceneFade((state.bossEntry.elapsed / BOSS_ENTRY_MS - 0.58) / 0.42);
+  if (state.roof && state.roof.elapsed < 440 && !reducedMotionQuery?.matches) {
+    drawSceneFade(1 - state.roof.elapsed / 440);
+  }
+  if (state.bossEntry) drawSceneFade(smooth01((state.bossEntry.elapsed - state.bossEntry.duration + 230) / 230));
   if (!onTitle && state.message && now < state.messageUntil) {
     ctx.fillStyle = "rgba(10,10,12,.9)";
     ctx.fillRect(W / 2 - 260, 92, 520, 44);
@@ -2206,30 +2960,55 @@ function drawSceneFade(amount) {
 }
 
 function drawEnteringPlayer() {
-  const { elapsed, hatOn } = state.bossEntry;
-  const progress = elapsed / BOSS_ENTRY_MS;
+  const { elapsed, hatOn, door, travel } = state.bossEntry;
+  const progress = smooth01((elapsed - 65) / travel);
   ctx.save();
-  if (progress >= 0.53) {
-    const door = BOSS_ENTRANCE;
+  if (progress >= 0.92) {
     ctx.beginPath();
     ctx.rect(door.x + 8, door.y + 8, door.w - 16, door.h - 8);
     ctx.clip();
-    ctx.globalAlpha = 1 - clamp((progress - 0.53) / 0.36, 0, 1);
   }
-  drawBeaver(player, progress < 0.53 ? (Math.floor(elapsed / 90) % 2 ? "stepA" : "stepB") : "idle", false, hatOn);
+  ctx.globalAlpha = 1 - smooth01((elapsed - travel - 20) / 245);
+  if (door === VENT_HATCH) ctx.translate(0, -Math.round(24 * smooth01((progress - 0.47) / 0.53)));
+  const walking = progress > 0.01 && progress < 0.98;
+  drawBeaver(player, walking ? (Math.floor(elapsed / 94) % 2 ? "stepA" : "stepB") : "idle", hatOn);
+  ctx.restore();
+}
+
+function drawArrivalPlayer() {
+  const { elapsed, door } = state.arrival;
+  ctx.save();
+  ctx.globalAlpha = smooth01((elapsed - 78) / 218);
+  if (door === ROOF_HATCH) ctx.translate(0, Math.round(27 * (1 - smooth01(elapsed / 390))));
+  drawBeaver(player, Math.floor(elapsed / 82) % 2 ? "stepA" : "stepB", true);
   ctx.restore();
 }
 
 function drawBoss(now) {
   const boss = state.boss || createBossState(now);
-  now = boss.pausedAt ?? now;
-  drawTowerArena();
+  now = state.knockout?.at ?? boss.pausedAt ?? now;
+  if (boss.variant === "pilot") drawPilotArena(boss, now);
+  else {
+    drawTowerArena(now);
+    const doorAge = now - boss.startedAt;
+    const open = state.knockout ? 0 : clamp((640 - doorAge) / 170, 0, 1);
+    drawSlidingDoor(DIRECTOR_ENTRY, ["#745f66", "#514958", "#c5a18e"], open);
+    drawDirectorGrate(state.officeCrawl?.elapsed ?? 0);
+  }
 
-  drawDirector(boss, now);
+  if (state.knockout?.loser === "boss" && state.knockout.landed) drawDirectorImpact(state.knockout);
+  if (boss.variant === "pilot") drawPilot(boss, now);
+  else drawDirector(boss, now);
   drawParticles();
 
+  if (state.officeCrawl) {
+    drawOfficeCrawlHero();
+    return;
+  }
   drawPlayerAvatar(boss, now);
 
+  ctx.save();
+  if (boss.variant === "pilot") ctx.globalAlpha = smooth01((now - boss.startedAt - 700) / 350);
   ctx.fillStyle = "rgba(10,10,12,.85)";
   ctx.fillRect(90, 64, W - 180, 36);
   ctx.strokeStyle = "#625b49";
@@ -2239,51 +3018,35 @@ function drawBoss(now) {
   ctx.fillStyle = "#f4ecd5";
   ctx.font = "bold 17px monospace";
   ctx.textAlign = "center";
-  ctx.fillText("БОСС: КОРПОРАТИВНЫЙ ГИГАНТ", W / 2, 89);
+  ctx.fillText(bossName(boss), W / 2, 89);
+
+  if (state.knockout) {
+    if (boss.defeated && state.knockout.landed) {
+      ctx.font = "bold 28px monospace";
+      ctx.fillStyle = "#ffda9a";
+      ctx.fillText("БОСС ПОВЕРЖЁН", W / 2, 143);
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (boss.hp <= boss.maxHp / 3) {
+    ctx.font = "bold 14px monospace";
+    ctx.fillStyle = "#ffc48e";
+    ctx.fillText("ФИНАЛЬНЫЙ РАУНД", W / 2, 115);
+  }
 
   const lineX = 250;
   const laneY = 450;
   const missed = !boss.defeated && boss.lastMissAt !== null && boss.lastMissAt >= (boss.lastHitAt ?? -Infinity);
   const reacting = missed && now - boss.lastMissAt < 260;
-  const pulse = danceBeat(boss, now).pulse;
-  ctx.strokeStyle = reacting ? "#ff7865" : "#f0d06c";
-  ctx.lineWidth = reacting ? 7 : 3 + pulse * 3;
-  ctx.beginPath();
-  ctx.moveTo(lineX, laneY - 42);
-  ctx.lineTo(lineX, laneY + 42);
-  ctx.stroke();
-
-  ctx.strokeStyle = "#625b49";
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(lineX, laneY);
-  ctx.lineTo(W - 95, laneY);
-  ctx.stroke();
-
-  for (const note of boss.notes) {
-    if (note.hit) continue;
-    const x = lineX + (note.hitAt - now) * 0.34;
-    if (note.missed) {
-      if (now - note.hitAt < BOSS_HIT_WINDOW + 135) {
-        ctx.strokeStyle = "#ff7865";
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.moveTo(lineX - 13, laneY - 13);
-        ctx.lineTo(lineX + 13, laneY + 13);
-        ctx.moveTo(lineX + 13, laneY - 13);
-        ctx.lineTo(lineX - 13, laneY + 13);
-        ctx.stroke();
-      }
-      continue;
-    }
-    if (x < lineX - 60 || x > W + 40) continue;
-    ctx.fillStyle = "#d74742";
-    ctx.beginPath();
-    ctx.arc(x, laneY, 17, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "#f0d06c";
-    ctx.lineWidth = 3;
-    ctx.stroke();
+  const pulse = 1 - clamp(danceBeat(boss, now).phase / 0.28, 0, 1);
+  drawRhythmLane(boss, now, lineX, laneY, pulse, reacting);
+  const beatsLeft = Math.ceil((boss.startedAt + BOSS_INTRO_STEPS * boss.score.stepMs - now) / boss.score.beatMs);
+  if (state.running && beatsLeft > 0 && beatsLeft <= 3) {
+    ctx.fillStyle = "#ffda9a";
+    ctx.font = "bold 28px monospace";
+    ctx.fillText(String(beatsLeft), lineX, laneY - 43);
   }
 
   if (boss.gradeUntil > now) {
@@ -2304,23 +3067,147 @@ function drawBoss(now) {
     ctx.font = "bold 17px monospace";
     ctx.fillText(state.message, W / 2, 136);
   }
-  if (boss.reveal && now - boss.startedAt < 300) drawSceneFade(1 - (now - boss.startedAt) / 300);
+  ctx.restore();
 }
 
-function bossHeroBounds() {
+function drawDirectorImpact(fall) {
+  const x = fightingBossX() + 42;
+  const y = fall.floor;
+  sceneryRect(ctx, "#4a2436", x - 12, y - 3, 92, 7);
+  sceneryRect(ctx, "#702b40", x + 7, y, 65, 5);
+  sceneryRect(ctx, "#a33449", x + 35, y + 2, 28, 4);
+  for (const [dx, dy, size] of [[-26, 3, 5], [-8, 9, 4], [22, 7, 6], [84, 5, 6], [97, 8, 4]]) {
+    sceneryRect(ctx, "#8c3144", x + dx, y + dy, size, 3);
+  }
+  const age = fall.elapsed - KNOCKOUT_BEATS.boss.land;
+  if (age >= 180 || reducedMotionQuery?.matches) return;
+  const span = Math.round(44 + age * 0.52);
+  const ink = `rgba(255,195,156,${Math.max(0, 0.75 * (1 - age / 180))})`;
+  sceneryRect(ctx, ink, x - span - 36, y + 5, 26, 3);
+  sceneryRect(ctx, ink, x - span - 19, y + 1, 21, 3);
+  sceneryRect(ctx, ink, x + span - 5, y + 1, 29, 3);
+  sceneryRect(ctx, ink, x + span + 14, y + 5, 17, 3);
+}
+
+function drawRhythmLane(boss, now, lineX, laneY, pulse, reacting) {
+  const endX = W - 95;
+  const held = boss.holding && boss.regrabUntil === null;
+  const noteX = (at) => Math.round(lineX + (at - now) * 0.34);
+  sceneryRect(ctx, "#302d3b", lineX - 45, laneY - 21, endX - lineX + 45, 42);
+  sceneryRect(ctx, "#6d5f60", lineX - 45, laneY - 1, endX - lineX + 45, 2);
+  sceneryRect(ctx, reacting ? "#ff7865" : held ? "#94e6d0" : "#f0d06c",
+    lineX - 2, laneY - 36, Math.round(3 + pulse * 3), 72);
+
+  for (const note of boss.notes) {
+    if (note.hit) continue;
+    if (note.missed) {
+      if (now - note.missAt < 155) {
+        ctx.strokeStyle = "#ff7865";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(lineX - 12, laneY - 12);
+        ctx.lineTo(lineX + 12, laneY + 12);
+        ctx.moveTo(lineX + 12, laneY - 12);
+        ctx.lineTo(lineX - 12, laneY + 12);
+        ctx.stroke();
+      }
+      continue;
+    }
+    const active = note === boss.holding;
+    const x = active ? Math.max(lineX, noteX(note.hitAt)) : noteX(note.hitAt);
+    if (x < lineX - 59 || x > endX) continue;
+    if (note.hold) {
+      const end = clamp(noteX(note.endAt), x, endX);
+      sceneryRect(ctx, "#203d45", x, laneY - 10, end - x, 20);
+      sceneryRect(ctx, active ? "#94e6d0" : "#61b8b2", x, laneY - 4, end - x, 8);
+      sceneryRect(ctx, "#9cd6c8", end - 3, laneY - 11, 4, 22);
+      sceneryRect(ctx, "#173d46", x - 13, laneY - 15, 26, 30);
+      sceneryRect(ctx, active ? "#b9f4d8" : "#75c8bb", x - 9, laneY - 11, 18, 22);
+    } else {
+      ctx.fillStyle = "#d74742";
+      ctx.beginPath();
+      ctx.arc(x, laneY, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#f0d06c";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+  }
+}
+
+function pilotStageView(boss, now) {
+  const end = PILOT_ARENA_X;
+  const elapsed = now - (boss.startedAt - 120);
+  const progress = smooth01(elapsed / PILOT_APPROACH_MS);
+  const walk = travel01(elapsed / (PILOT_APPROACH_MS - 85));
+  const viewFrom = boss.viewFromX ?? end;
+  const heroFrom = boss.heroFromX ?? end + PILOT_HERO_X;
+  const x = viewFrom + (end - viewFrom) * progress;
+  const startFloor = GROUND + (mobileLandscapeQuery?.matches ? MOBILE_WORLD_Y : 0);
+  return {
+    x, floor: Math.round(startFloor + (DIRECTOR_FLOOR - startFloor) * progress),
+    heroX: heroFrom + (end + PILOT_HERO_X - heroFrom) * walk - x,
+  };
+}
+
+function fightingBossX() {
+  return state.boss?.variant === "pilot" ? PILOT_CENTER_X : DIRECTOR_X;
+}
+
+function bossHeroBounds(boss, now) {
   const { w, h } = BEAVER_STANDING;
-  return { x: BOSS_HERO_X - w / 2, y: DIRECTOR_FLOOR - h, w, h, facing: 1 };
+  const view = boss?.variant === "pilot" ? pilotStageView(boss, now) : { heroX: BOSS_HERO_X, floor: DIRECTOR_FLOOR };
+  return { x: Math.round(view.heroX - w / 2), y: view.floor - h, w, h, facing: 1 };
 }
 
 function danceBeat(boss, now) {
-  const beat = Math.max(0, (now - boss.startedAt) / BOSS_BEAT_MS);
+  const beat = Math.max(0, (now - boss.startedAt) / boss.score.beatMs);
   const index = Math.floor(beat);
   const phase = beat - index;
   return { index, phase, side: index % 2 ? -1 : 1, pulse: Math.sin(phase * Math.PI) };
 }
 
+function danceAccent(beat) {
+  return beat.phase >= 0.08 && beat.phase < 0.73 ? [1, 2, 3, 2][beat.index % 4] : 0;
+}
+
+const DIRECTOR_ARMS = [
+  [[-3, 5, -4, 8], [3, 5, 4, 8]],
+  [[-6, -1, -8, -8], [5, 2, 8, 1]],
+  [[-6, 0, -9, -2], [6, -2, 8, -8]],
+  [[-6, -3, -8, -9], [6, -3, 8, -9]],
+  [[-5, 2, -3, -4], [5, 1, 3, -4]],
+];
+
+function drawDanceArm(originX, originY, pixel, [elbowX, elbowY, fistX, fistY], width, palette) {
+  const x = Math.round(originX);
+  const y = Math.round(originY);
+  const cells = [];
+  function segment(x1, y1, x2, y2) {
+    const steps = Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1));
+    for (let i = 0; i <= steps; i += 1) {
+      const progress = steps ? i / steps : 0;
+      cells.push([Math.round(x1 + (x2 - x1) * progress), Math.round(y1 + (y2 - y1) * progress)]);
+    }
+  }
+  const square = (ink, px, py, w, h = w) => sceneryRect(ctx, ink, x + px * pixel, y + py * pixel, w * pixel, h * pixel);
+  segment(0, 0, elbowX, elbowY);
+  segment(elbowX, elbowY, fistX, fistY);
+  const [ink, cuff, light, skin, glint] = palette;
+  for (const [px, py] of cells) square(ink, px - width, py - width, width * 2 + 1);
+  for (const [px, py] of cells) square(cuff, px - width + 1, py - width + 1, width * 2 - 1);
+  for (const [px, py] of cells) square(light, px - width + 1, py - width + 1, 1);
+  square(ink, fistX - width, fistY - width - 1, width * 2 + 1, width * 2 + 2);
+  square(skin, fistX - width + 1, fistY - width, width * 2 - 1, width * 2);
+  square(glint, fistX - width + 1, fistY - width, width, 1);
+}
+
 function bossHeroPose(boss, now) {
-  const actor = bossHeroBounds();
+  const actor = bossHeroBounds(boss, now);
+  const entranceAge = now - boss.startedAt + 120;
+  if (boss.variant === "pilot" && entranceAge < PILOT_APPROACH_MS - 85) {
+    return { actor, pose: Math.floor(Math.max(0, entranceAge) / 99) % 2 ? "stepA" : "stepB" };
+  }
   const beat = danceBeat(boss, now);
   const hitAge = now - (boss.lastHitAt ?? -Infinity);
   const missAge = now - (boss.lastMissAt ?? -Infinity);
@@ -2329,7 +3216,7 @@ function bossHeroPose(boss, now) {
     const impact = 1 - missAge / 350;
     actor.x -= Math.round(32 * impact * motion / 4) * 4;
     const h = BEAVER_CROUCHING.h;
-    actor.y = DIRECTOR_FLOOR - h - Math.round(Math.sin(impact * Math.PI) * 8 * motion);
+    actor.y = actor.y + actor.h - h - Math.round(Math.sin(impact * Math.PI) * 8 * motion);
     actor.h = h;
     actor.crouching = true;
     return { actor, pose: missAge < 140 ? "stepB" : "stepA", hurt: missAge < 135 };
@@ -2338,31 +3225,57 @@ function bossHeroPose(boss, now) {
   actor.x += Math.round(beat.side * (8 + 4 * flourish) * beat.pulse * motion / 4) * 4;
   actor.y -= Math.round((4 + 4 * flourish) * beat.pulse * motion / 4) * 4;
   const tail = hitAge < TAIL_ATTACK_DURATION && hitAge < missAge ? hitAge : null;
-  const pose = flourish >= 2 && beat.index % 4 === 3 && beat.phase < 0.62 ? "air" : beat.side > 0 ? "stepA" : "stepB";
+  const wave = beat.index % 2 === 1 && beat.phase > 0.12 && beat.phase < 0.8;
+  const pose = wave ? (beat.index % 4 === 1 ? "pawUp" : "pawOut")
+    : flourish >= 2 && beat.index % 4 === 3 && beat.phase < 0.62 ? "air" : beat.side > 0 ? "stepA" : "stepB";
   return { actor, pose, tail };
 }
 
 function drawPlayerAvatar(boss, now) {
+  if (state.knockout?.loser === "player") {
+    drawFallenHero();
+    return;
+  }
+  if (state.knockout?.loser === "boss" && state.knockout.elapsed > TAIL_ATTACK_DURATION) {
+    drawBeaver(bossHeroBounds(boss, now), "idle", true);
+    return;
+  }
+  if (boss.variant === "director" && now - boss.startedAt < 480) {
+    const age = Math.max(0, now - boss.startedAt);
+    const actor = bossHeroBounds(boss, now);
+    actor.x -= Math.round(57 * (1 - clamp(age / 460, 0, 1)));
+    ctx.save();
+    ctx.globalAlpha = clamp((age + 30) / 170, 0, 1);
+    drawBeaver(actor, Math.floor(age / 85) % 2 ? "stepA" : "stepB", true);
+    ctx.restore();
+    return;
+  }
   const { actor, pose, tail, hurt } = bossHeroPose(boss, now);
-  sceneryRect(ctx, "#272a38", actor.x + 6, DIRECTOR_FLOOR - 1, actor.w - 12, 4);
+  const floor = boss.variant === "pilot" ? pilotStageView(boss, now).floor : DIRECTOR_FLOOR;
+  sceneryRect(ctx, "#272a38", actor.x + 6, floor - 1, actor.w - 12, 4);
   if (tail !== null && tail !== undefined) {
     drawBeaverTailAttack(actor, { direction: 1, age: tail, duration: TAIL_ATTACK_DURATION }, true, false);
-  } else drawBeaver(actor, pose, false, true, hurt ? BEAVER_PALETTE.o : undefined);
+  } else drawBeaver(actor, pose, true, hurt ? BEAVER_PALETTE.o : undefined);
 }
 
 const SCENERY_PIXEL = 4;
 const SCENERY_HEIGHT = Math.ceil((H + Math.abs(MOBILE_WORLD_Y)) / SCENERY_PIXEL);
+const CLOUDS = [
+  [12, 42, 63, "#855b6a", 0.9], [104, 31, 83, "#694a60", 1.4], [174, 53, 56, "#b37375", 2.2],
+  [30, 66, 105, "#d88780", 1.15], [151, 77, 42, "#e99c7e", 1.75], [203, 70, 38, "#efaa85", 1.35],
+];
 let duskLayers;
 let towerSky;
+let portraitView;
 
 function sceneryRect(paint, ink, x, y, w, h) {
   paint.fillStyle = ink;
   paint.fillRect(x, y, w, h);
 }
 
-function sceneryLayer(parallax, render) {
+function sceneryLayer(parallax, render, worldWidth = WORLD_W) {
   const tile = document.createElement("canvas");
-  const width = Math.max(W / OPENING_ZOOM, W + (WORLD_W - W) * parallax);
+  const width = Math.max(W / OPENING_ZOOM, W + (worldWidth - W) * parallax);
   tile.width = Math.ceil(width / SCENERY_PIXEL) + 1;
   tile.height = SCENERY_HEIGHT;
   render(tile.getContext("2d"), tile.width);
@@ -2394,28 +3307,66 @@ function paintDuskSky(paint, width, sun = { x: 173, y: 77, radius: 15 }) {
   });
 
   for (let dy = 1 - sun.radius; dy < sun.radius; dy += 1) {
-    const dx = Math.floor(Math.sqrt(sun.radius ** 2 - dy ** 2));
+    const dx = Math.floor(Math.sqrt(sun.radius ** 2 - dy ** 2) * (sun.aspect ?? 1));
     sceneryRect(paint, dy < 6 ? "#ffdb9d" : "#f6ba83", sun.x - dx, sun.y + dy, dx * 2 + 1, 1);
-  }
-  for (const [x, y, w, ink] of [
-    [12, 42, 63, "#855b6a"], [104, 31, 83, "#694a60"], [174, 53, 56, "#b37375"],
-    [30, 66, 105, "#d88780"], [151, 77, 42, "#e99c7e"], [203, 70, 38, "#efaa85"],
-  ]) {
-    sceneryRect(paint, ink, x + 7, y, w - 12, 1);
-    sceneryRect(paint, ink, x, y + 1, w, 2);
-    sceneryRect(paint, ink, x + 19, y + 3, w - 26, 1);
   }
   for (const [x, y] of [[22, 16], [78, 19], [126, 11], [162, 20], [211, 13]]) {
     sceneryRect(paint, "#bd8b8b", x, y, 1, 1);
   }
 }
 
-function paintSkyline(paint, width, near) {
+function drawCloudDrift(paint, width, now, scale) {
+  const seconds = reducedMotionQuery?.matches ? 0 : now / 1000;
+  for (const [x, y, w, ink, speed] of CLOUDS) {
+    const cycle = width + w + 70;
+    const left = ((x + w + 55 + seconds * speed) % cycle) - w - 55;
+    sceneryRect(paint, ink, (left + 7) * scale, y * scale, (w - 12) * scale, scale);
+    sceneryRect(paint, ink, left * scale, (y + 1) * scale, w * scale, 2 * scale);
+    sceneryRect(paint, ink, (left + 19) * scale, (y + 3) * scale, (w - 26) * scale, scale);
+  }
+}
+
+function drawRotatePanorama(now) {
+  if (!portraitView) {
+    const canvas = document.getElementById("rotatePanorama");
+    const skyline = document.createElement("canvas");
+    const sky = document.createElement("canvas");
+    sky.width = skyline.width = canvas.width;
+    sky.height = skyline.height = canvas.height;
+    const skyPaint = sky.getContext("2d");
+    const city = skyline.getContext("2d");
+    sceneryRect(skyPaint, "#776679", 0, 0, canvas.width, canvas.height);
+    skyPaint.scale(1, 2.2);
+    paintDuskSky(skyPaint, canvas.width, { x: 146, y: 58, radius: 16, aspect: 2.2 });
+    city.save();
+    city.translate(0, 96);
+    city.scale(1, 1.55);
+    paintSkyline(city, canvas.width, false);
+    city.translate(-11, 23);
+    paintSkyline(city, canvas.width + 12, true);
+    city.restore();
+    sceneryRect(city, "#263240", 0, 316, canvas.width, canvas.height - 316);
+    for (const [x, scale] of [[-5, 1.35], [24, 0.9], [197, 1.32], [220, 1.5]]) {
+      paintParkTree(city, x, 350, scale, false);
+    }
+    sceneryRect(city, "rgba(22,22,32,.34)", 0, 0, canvas.width, canvas.height);
+    portraitView = { paint: canvas.getContext("2d"), sky, skyline };
+  }
+  const { paint, sky, skyline } = portraitView;
+  paint.drawImage(sky, 0, 0);
+  paint.save();
+  paint.scale(1, 2.2);
+  drawCloudDrift(paint, sky.width, now, 1);
+  paint.restore();
+  paint.drawImage(skyline, 0, 0);
+}
+
+function paintSkyline(paint, width, near, night = false) {
   const next = sceneryRandom(near ? 942 : 55);
   const base = near ? 116 : 108;
-  const wall = near ? "#565663" : "#906d79";
-  const lightWall = near ? "#68616d" : "#a98288";
-  const shade = near ? "#484b5d" : "#816473";
+  const wall = night ? (near ? "#29334c" : "#425371") : (near ? "#565663" : "#906d79");
+  const lightWall = night ? (near ? "#35455f" : "#526585") : (near ? "#68616d" : "#a98288");
+  const shade = night ? (near ? "#202b42" : "#384862") : (near ? "#484b5d" : "#816473");
   for (let x = -6; x < width;) {
     const w = 7 + Math.floor(next() * 20);
     const h = (near ? 15 : 11) + Math.floor(next() * (near ? 29 : 27));
@@ -2433,7 +3384,9 @@ function paintSkyline(paint, width, near) {
       for (let wx = x + 3; wx < x + w - 2; wx += 4) {
         const window = next();
         if (window < 0.43) continue;
-        const ink = window > 0.82 ? (near ? "#c79074" : "#d99b82") : shade;
+        const ink = night
+          ? window > 0.76 ? (near ? "#e5ad76" : "#aa8f83") : window > 0.57 ? (near ? "#70a9b5" : "#748ca3") : shade
+          : window > 0.82 ? (near ? "#c79074" : "#d99b82") : shade;
         sceneryRect(paint, ink, wx, y, near ? 2 : 1, 2);
       }
     }
@@ -2477,7 +3430,7 @@ function paintPark(paint, far) {
   }
 }
 
-function drawDuskLayers(viewX, showPark, paint = ctx, sky) {
+function drawDuskLayers(viewX, showPark, now, paint = ctx, sky, scrollX = viewX) {
   if (!duskLayers) {
     duskLayers = [
       sceneryLayer(0, (layer, width) => paintDuskSky(layer, width, { x: 218, y: 38, radius: 17 })),
@@ -2490,8 +3443,14 @@ function drawDuskLayers(viewX, showPark, paint = ctx, sky) {
   const count = showPark ? duskLayers.length : 3;
   for (let i = 0; i < count; i += 1) {
     const { tile, parallax } = (i === 0 && sky) || duskLayers[i];
-    const scroll = viewX * parallax;
+    const scroll = scrollX * parallax;
     paint.drawImage(tile, viewX - scroll, 0, tile.width * SCENERY_PIXEL, tile.height * SCENERY_PIXEL);
+    if (i === 0) {
+      paint.save();
+      paint.translate(viewX, 0);
+      drawCloudDrift(paint, W / (OPENING_ZOOM * SCENERY_PIXEL), now, SCENERY_PIXEL);
+      paint.restore();
+    }
   }
 }
 
@@ -2505,12 +3464,11 @@ function drawStartWordmark() {
     "Р": ["#####.", "##..##", "##..##", "#####.", "##....", "##....", "##...."],
     "О": [".####.", "##..##", "##..##", "##..##", "##..##", "##..##", ".####."],
     "2": [".####.", "##..##", "....##", "..###.", ".##...", "##....", "######"],
-    "-": ["....", "....", "....", "####", "....", "....", "...."],
     " ": ["...", "...", "...", "...", "...", "...", "..."],
   };
   const pixels = [];
   let x = 2;
-  for (const letter of "КИБЕР-БОБЁР 2") {
+  for (const letter of "КИБЕРБОБЁР 2") {
     const rows = glyphs[letter === "Ё" ? "Е" : letter];
     const ink = letter === "2" ? "#ffc982" : "#f9e3b4";
     if (letter === "Ё") pixels.push([x + 1, 1, ink, true], [x + 4, 1, ink, true]);
@@ -2586,14 +3544,19 @@ function drawTowerExterior() {
   drawBossEntrance();
 }
 
-function drawBossEntrance() {
-  const { x, y, w, h } = BOSS_ENTRANCE;
-  const slide = clamp((state.bossEntry?.elapsed ?? 0) / 180, 0, 1);
+function doorMotion(door) {
+  if (state.bossEntry?.door === door) return smooth01(state.bossEntry.elapsed / 265);
+  if (state.arrival?.door === door) return smooth01((ARRIVAL_MS - state.arrival.elapsed) / 208);
+  return 0;
+}
+
+function drawSlidingDoor(door, colors = ["#ba885d", "#946b56", "#efbb80"], slide = doorMotion(door)) {
+  const { x, y, w, h } = door;
   const inside = w - 16;
   const height = h - 8;
   sceneryRect(ctx, "#131722", x + 8, y + 8, inside, height);
   sceneryRect(ctx, "#343a4a", x + 12, y + 12, 4, height - 12);
-  sceneryRect(ctx, "#595060", x + 8, GROUND - 5, inside, 5);
+  sceneryRect(ctx, "#595060", x + 8, y + h - 5, inside, 5);
   const panel = Math.round(inside / 2 * (1 - slide));
   if (panel > 0) {
     sceneryRect(ctx, "#3f4757", x + 8, y + 8, panel, height);
@@ -2603,16 +3566,445 @@ function drawBossEntrance() {
       sceneryRect(ctx, "#79717b", x + w - 8 - panel, y + 11, 4, height - 11);
     }
   }
-  sceneryRect(ctx, "#ba885d", x, y, w, 8);
-  sceneryRect(ctx, "#ba885d", x, y, 8, h);
-  sceneryRect(ctx, "#946b56", x + w - 8, y, 8, h);
-  sceneryRect(ctx, "#efbb80", x + (w - 32) / 2, y + 2, 32, 4);
+  sceneryRect(ctx, colors[0], x, y, w, 8);
+  sceneryRect(ctx, colors[0], x, y, 8, h);
+  sceneryRect(ctx, colors[1], x + w - 8, y, 8, h);
+  sceneryRect(ctx, colors[2], x + (w - 32) / 2, y + 2, 32, 4);
 }
 
-function drawBackground(viewX, viewWidth) {
-  drawDuskLayers(viewX, true);
+function drawBossEntrance() {
+  drawSlidingDoor(BOSS_ENTRANCE);
+}
+
+function drawBackground(viewX, viewWidth, now) {
+  drawDuskLayers(viewX, true, now, ctx, undefined, state.cameraX);
   drawCityApproach(viewX, viewWidth);
   if (viewX + viewWidth >= lowCeilings[0].x) drawTowerExterior();
+}
+
+let roofNightLayers;
+let roofDuskLayers;
+
+function drawDirectorGrate(elapsed) {
+  const { x, y, w, h } = DIRECTOR_GRATE;
+  const open = smooth01((elapsed - 2180) / 310);
+  sceneryRect(ctx, "#786171", x, y, w, h);
+  sceneryRect(ctx, "#141622", x + 6, y + 6, w - 12, h - 6);
+  const size = Math.round((h - 8) * (1 - open));
+  sceneryRect(ctx, "#4e515c", x + 6, y + 6, w - 12, size);
+  for (let dy = 6; dy < size; dy += 8) sceneryRect(ctx, "#282c3a", x + 11, y + dy, w - 22, 3);
+  sceneryRect(ctx, open ? "#a4cdb0" : "#c08776", x + 27, y - 10, w - 54, 4);
+}
+
+function drawOfficeCrawlHero() {
+  const { elapsed } = state.officeCrawl;
+  const progress = travel01(elapsed / 2630);
+  const fade = smooth01((elapsed - 2510) / 328);
+  const crouch = progress > 0.92;
+  const h = crouch ? BEAVER_CROUCHING.h : BEAVER_STANDING.h;
+  const w = crouch ? BEAVER_CROUCHING.w : BEAVER_STANDING.w;
+  const center = BOSS_HERO_X + (DIRECTOR_GRATE.x + DIRECTOR_GRATE.w / 2 - BOSS_HERO_X) * progress;
+  const stepOver = Math.round(19 * Math.sin(Math.PI * clamp((center - 656) / 197, 0, 1)));
+  ctx.save();
+  if (progress > 0.985) {
+    ctx.beginPath();
+    ctx.rect(DIRECTOR_GRATE.x + 6, DIRECTOR_GRATE.y + 6, DIRECTOR_GRATE.w - 12, DIRECTOR_GRATE.h - 6);
+    ctx.clip();
+  }
+  ctx.globalAlpha = 1 - fade;
+  drawBeaver({ x: center - w / 2, y: DIRECTOR_FLOOR - h - stepOver, w, h, facing: 1, crouching: crouch },
+    Math.floor(elapsed / 97) % 2 ? "stepA" : "stepB", true);
+  ctx.restore();
+  drawSceneFade(smooth01((elapsed - 2820) / 260));
+}
+
+function drawVent(viewX, viewWidth) {
+  const edge = viewX + viewWidth;
+  const band = (ink, y, h) => sceneryRect(ctx, ink, viewX, y, viewWidth + 2, h);
+  band("#373849", VENT_TOP - 12, 12);
+  band("#746a78", VENT_TOP - 3, 3);
+  band("#242a39", VENT_TOP, GROUND - VENT_TOP);
+  band("#313746", VENT_TOP + 6, 14);
+  band("#282f3e", VENT_TOP + 41, 15);
+  band("#555461", GROUND, 4);
+  band("#333641", GROUND + 4, 12);
+  for (let x = Math.floor(viewX / 174) * 174; x < edge; x += 174) {
+    sceneryRect(ctx, "#181e2e", x, VENT_TOP + 1, 7, GROUND - VENT_TOP - 1);
+    sceneryRect(ctx, "#575964", x + 6, VENT_TOP + 2, 2, GROUND - VENT_TOP - 5);
+    sceneryRect(ctx, "#45495b", x + 14, VENT_TOP + 7, 147, 2);
+    sceneryRect(ctx, "#404454", x + 18, GROUND - 10, 136, 2);
+    sceneryRect(ctx, "#8f746f", x + 14, VENT_TOP - 9, 8, 3);
+    sceneryRect(ctx, "#66636f", x + 13, GROUND + 8, 5, 3);
+  }
+  for (const { doors } of VENT_WAVES) for (const x of doors) {
+    if (x + 45 < viewX || x - 45 > edge) continue;
+    const active = state.vent.pending.find((entry) => entry.x === x && state.vent.elapsed > entry.at - 380);
+    const opened = state.vent.elapsed - (state.vent.doors.get(x) ?? -Infinity) < 280;
+    const top = VENT_TOP + 13;
+    sceneryRect(ctx, "#595560", x - 39, top - 4, 78, GROUND - top + 4);
+    sceneryRect(ctx, "#151927", x - 34, top + 1, 68, GROUND - top - 1);
+    if (!opened) for (let dy = top + 8; dy < GROUND - 3; dy += 6) {
+      sceneryRect(ctx, "#3d4050", x - 31, dy, 62, 3);
+    }
+    sceneryRect(ctx, active ? "#ef967d" : "#655763", x - 14, top - 9, 28, 4);
+  }
+  drawSlidingDoor(VENT_ENTRY, ["#635b6b", "#494958", "#a68c77"]);
+  drawSlidingDoor(VENT_HATCH, ["#7d7480", "#585769", ventCleared() ? "#9fd4b9" : "#b37169"]);
+  sceneryRect(ctx, "#595568", VENT_PANEL - 18, VENT_TOP + 13, 36, 24);
+  sceneryRect(ctx, "#262839", VENT_PANEL - 15, VENT_TOP + 16, 30, 18);
+  sceneryRect(ctx, ventCleared() ? "#a6d8b8" : "#b8726a", VENT_PANEL - 8, VENT_TOP + 20, 16, 8);
+}
+
+function paintNightSky(paint, width) {
+  const bands = [[0, "#161b32"], [18, "#20243e"], [35, "#272f4a"], [53, "#303c58"],
+    [68, "#394866"], [83, "#475474"], [99, "#525d79"], [123, "#3d4d67"]];
+  for (const [i, [y, color]] of bands.entries()) {
+    sceneryRect(paint, color, 0, y, width, (bands[i + 1]?.[0] ?? SCENERY_HEIGHT) - y);
+    if (i === 0) continue;
+    for (let x = (i % 2) * 2; x < width; x += 4) {
+      sceneryRect(paint, bands[i - 1][1], x, y, 1, 1);
+    }
+  }
+  const randomStar = sceneryRandom(692);
+  for (let i = 0; i < 111; i++) {
+    const x = Math.floor(randomStar() * (width - 1));
+    const y = 2 + Math.floor(randomStar() * 75);
+    const size = randomStar();
+    const tint = size > 0.9 ? "#ced3c5" : size > 0.46 ? "#8998b4" : "#5c6e8f";
+    sceneryRect(paint, tint, x, y, 1, 1);
+    if (size > 0.95 && y < 52) {
+      sceneryRect(paint, "#656e88", x - 1, y, 1, 1);
+      sceneryRect(paint, "#656e88", x + 1, y, 1, 1);
+    }
+  }
+}
+
+function makeRoofLayers(night) {
+  return [
+    sceneryLayer(0, night ? paintNightSky : (paint, width) => paintDuskSky(paint, width, { x: 149, y: 51, radius: 16 })),
+    sceneryLayer(0.13, (paint, width) => paintSkyline(paint, width, false, night), ROOF_WIDTH),
+    sceneryLayer(0.31, (paint, width) => paintSkyline(paint, width, true, night), ROOF_WIDTH),
+    sceneryLayer(0.57, (paint, width) => paintRoofNeighbors(paint, width, night), ROOF_WIDTH),
+  ];
+}
+
+function drawRoofSky(viewX, now, y, scrollX, night = true) {
+  const layers = night ? (roofNightLayers ??= makeRoofLayers(true)) : (roofDuskLayers ??= makeRoofLayers(false));
+  ctx.save();
+  ctx.translate(0, y);
+  for (const [i, { tile, parallax }] of layers.entries()) {
+    ctx.drawImage(tile, viewX - scrollX * parallax, [0, -42, -4, 0][i],
+      tile.width * SCENERY_PIXEL, tile.height * SCENERY_PIXEL);
+    if (i !== 0 || night) continue;
+    ctx.save();
+    ctx.translate(viewX, 0);
+    drawCloudDrift(ctx, W / SCENERY_PIXEL, now, SCENERY_PIXEL);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function paintRoofNeighbors(paint, width, night) {
+  const rand = sceneryRandom(260);
+  for (let x = -17; x < width; x += 42 + Math.floor(rand() * 37)) {
+    const w = 17 + Math.floor(rand() * 26);
+    const y = 76 + Math.floor(rand() * 20);
+    const depth = SCENERY_HEIGHT - y;
+    sceneryRect(paint, night ? "#20283d" : "#393d4b", x, y, w, depth);
+    sceneryRect(paint, night ? "#2a384f" : "#515060", x, y, Math.ceil(w * 0.39), depth);
+    sceneryRect(paint, night ? "#66778b" : "#8d6a71", x - 1, y - 1, w + 2, 1);
+    sceneryRect(paint, night ? "#38445c" : "#494653", x + 3, y - 5, w - 9, 4);
+    if (rand() > 0.4) {
+      sceneryRect(paint, night ? "#536986" : "#535062", x + 7, y - 13, 1, 8);
+      sceneryRect(paint, night ? "#c1848b" : "#c49080", x + 5, y - 13, 5, 1);
+    }
+    for (let wy = y + 5; wy < 121; wy += 5) {
+      for (let wx = x + 3; wx < x + w - 4; wx += 5) {
+        const lit = rand();
+        const ink = night
+          ? lit > 0.78 ? "#efb882" : lit > 0.54 ? "#6d9cb1" : "#1d273b"
+          : lit > 0.69 ? "#be917c" : "#343846";
+        sceneryRect(paint, ink, wx, wy, 2, 2);
+      }
+    }
+  }
+}
+
+function drawRoof(viewX, viewWidth, now, scrollX = state.cameraX) {
+  const right = viewX + viewWidth;
+  const visible = (x, w) => x + w > viewX && x < right;
+  drawRoofSky(viewX, now, 0, scrollX);
+  for (const deck of ROOF_STAGE.platforms) {
+    if (visible(deck.x, deck.w)) drawRoofDeck(deck, viewX, right);
+  }
+  for (const [x, w] of [[-65, 155], [391, 92], [1510, 104], [3685, 106], [4440, 102]]) {
+    if (!visible(x - 24, w + 48)) continue;
+    sceneryRect(ctx, "#2c313d", x, 365, w, 90);
+    sceneryRect(ctx, "#717078", x - 4, 361, w + 8, 6);
+    sceneryRect(ctx, "#4a4b57", x + 7, 371, w - 16, 63);
+    for (let y = 380; y < 430; y += 8) sceneryRect(ctx, "#343844", x + 12, y, w - 26, 3);
+    sceneryRect(ctx, "#6a666b", x + 17, 447, w - 34, 3);
+  }
+  for (const x of ROOF_DOORS) {
+    if (visible(x - 62, 124)) drawRoofDoor(x);
+  }
+  if (visible(ROOF_HATCH.x, ROOF_HATCH.w)) drawSlidingDoor(ROOF_HATCH, ["#71717e", "#494d61", "#c5a783"]);
+  for (const [i, encounter] of ROOF_ENCOUNTERS.entries()) {
+    const shutter = state.roof.shutters[i];
+    if (visible(shutter.x - 12, shutter.w + 24)) drawRoofShutter(shutter, i + 1);
+    if (encounter.control && visible(encounter.control - 30, 60)) drawRoofControl(encounter.control, i);
+  }
+  if (visible(ROOF_EXIT - 350, 690)) {
+    const x = ROOF_EXIT;
+    sceneryRect(ctx, "#444651", x - 250, GROUND + 4, 490, 34);
+    for (let px = x - 241; px < x + 224; px += 29) {
+      sceneryRect(ctx, "#f3ce78", px, GROUND + 7, 16, 4);
+      sceneryRect(ctx, "#a28669", px, GROUND + 29, 16, 3);
+    }
+    sceneryRect(ctx, "#e4d7ba", x - 18, GROUND + 13, 7, 16);
+    sceneryRect(ctx, "#e4d7ba", x + 11, GROUND + 13, 7, 16);
+    sceneryRect(ctx, "#e4d7ba", x - 15, GROUND + 20, 30, 4);
+    drawHelicopter(now);
+  }
+  const ninja = PILOT_ARENA_X + PILOT_CENTER_X;
+  if (state.roof.departure) {
+    const fall = PILOT_FALL[2];
+    drawPixelSprite(fall, "idle", ninja + 28 - fall.w / 2, GROUND - fall.h, false);
+  } else if (state.mode !== "boss" && visible(ninja - 86, 172)) {
+    drawPilotBody(null, now, ninja, GROUND);
+  }
+}
+
+function drawRoofDeck({ x, y, w }, viewX, right) {
+  const left = Math.max(x, viewX);
+  const end = Math.min(x + w, right + 1);
+  const band = (ink, offset, h) => sceneryRect(ctx, ink, left, y + offset, end - left, h);
+  band("#64616b", -88, 4);
+  band("#383946", -84, 4);
+  band("#b28172", -68, 2);
+  band("#343946", -66, 66);
+  band("#292e39", -21, 4);
+  band("#343843", 0, H + Math.abs(MOBILE_WORLD_Y) - y + 4);
+  band("#b4a593", 0, 4);
+  band("#55535e", 4, 12);
+  band("#292d38", 39, 4);
+  band("#302f3c", 75, 4);
+  for (let px = x + Math.max(0, Math.floor((left - x) / 108) * 108); px < end; px += 108) {
+    const width = Math.min(108, x + w - px);
+    if (width <= 0) break;
+    sceneryRect(ctx, "#464653", px, y - 93, Math.min(6, width), 26);
+    sceneryRect(ctx, "#8c7478", px, y - 93, Math.min(2, width), 22);
+    sceneryRect(ctx, "#272c37", px, y - 65, Math.min(3, width), 64);
+    sceneryRect(ctx, "#272c38", px, y + 16, Math.min(4, width), 23);
+    if (width > 20) sceneryRect(ctx, "#464853", px + 9, y + 20, Math.min(84, width - 9), 3);
+  }
+  for (const edge of [x, x + w - 6]) {
+    if (edge < 1 || edge > 3450 || edge + 25 < viewX || edge - 25 > right) continue;
+    sceneryRect(ctx, "#343443", edge, y + 5, 6, H + Math.abs(MOBILE_WORLD_Y) - y);
+    const stripe = edge === x ? edge + 4 : edge - 17;
+    for (let i = 0; i < 3; i++) sceneryRect(ctx, "#e1b779", stripe + i * 7, y + 3, 4, 5);
+  }
+}
+
+function drawRoofDoor(x) {
+  const y = 302;
+  const { elapsed, pending, openedDoors } = state.roof;
+  const warning = pending.find((door) => door.x === x && door.warnAt <= elapsed);
+  const recent = clamp(1 - (elapsed - (openedDoors.get(x) ?? -Infinity)) / 330, 0, 1);
+  const open = warning ? clamp((elapsed - warning.warnAt) / ROOF_DOOR_WARNING, 0, 1) : recent;
+  const gap = Math.round(30 * open);
+  sceneryRect(ctx, "#313440", x - 58, y - 10, 116, GROUND - y + 10);
+  sceneryRect(ctx, "#7b7075", x - 60, y - 14, 120, 6);
+  sceneryRect(ctx, "#858089", x - 44, y + 8, 88, GROUND - y - 8);
+  sceneryRect(ctx, "#232734", x - 39, y + 13, 78, GROUND - y - 13);
+  sceneryRect(ctx, "#50535e", x - 37, y + 15, 36 - gap, GROUND - y - 15);
+  sceneryRect(ctx, "#454956", x + 1 + gap, y + 15, 36 - gap, GROUND - y - 15);
+  if (!gap) sceneryRect(ctx, "#c2a395", x + 10, y + 90, 14, 4);
+  sceneryRect(ctx, "#252a36", x - 16, y - 4, 32, 12);
+  sceneryRect(ctx, warning ? "#ff8c70" : "#78818b", x - 11, y, 22, 4);
+}
+
+function drawRoofShutter({ x, y, w, h, progress, target }, number) {
+  const end = y + h;
+  const top = Math.floor(y + h * progress);
+  sceneryRect(ctx, "#393545", x - 4, y, 4, h);
+  sceneryRect(ctx, "#393545", x + w, y, 4, h);
+  if (top < end) {
+    sceneryRect(ctx, "#292d3a", x, top, w, end - top);
+    sceneryRect(ctx, "#63606a", x + 3, top, 4, end - top);
+    for (let py = top + 8; py < end - 2; py += 15) sceneryRect(ctx, "#706675", x + 9, py, w - 14, 2);
+  }
+  sceneryRect(ctx, "#262837", x - 5, 181, w + 10, 42);
+  sceneryRect(ctx, target ? "#8fcbad" : "#f58d78", x + 9, 185, w - 18, 4);
+  ctx.fillStyle = "#e7cdb5";
+  ctx.textAlign = "center";
+  ctx.font = "bold 16px monospace";
+  ctx.fillText(number, x + w / 2, 213);
+}
+
+function drawRoofControl(x, i) {
+  const { switchHeld, shutters } = state.roof;
+  const y = ROOF_CONTROL_Y;
+  const open = shutters[i].target === 1;
+  const ready = roofRoomCleared(i);
+  const progress = open ? 1 : ready ? switchHeld / ROOF_SWITCH_HOLD : 0;
+  sceneryRect(ctx, "#2a3340", x - 11, y - 57, 22, 57);
+  sceneryRect(ctx, "#5a535b", x - 27, y - 82, 54, 46);
+  sceneryRect(ctx, "#262c3b", x - 24, y - 79, 48, 36);
+  sceneryRect(ctx, open ? "#a5dac0" : ready ? "#f8d68e" : "#bf695d", x - 18, y - 73, 36, 4);
+  sceneryRect(ctx, "#495662", x - 18, y - 56, 36, 7);
+  if (progress) sceneryRect(ctx, "#a5dac0", x - 18, y - 56, Math.round(36 * progress), 7);
+}
+
+function drawHelicopter(now, anchorX = ROOF_EXIT, floor = GROUND) {
+  const millis = state.roof?.departure?.elapsed ?? 0;
+  const rise = smooth01((millis - ROOF_BOARD_MS - 380) / 1720);
+  const x = anchorX + Math.round(118 * rise ** 2);
+  const y = floor - Math.round(153 * rise ** 1.18);
+  const block = (ink, dx, dy, w, h) => sceneryRect(ctx, ink, x + dx, y + dy, w, h);
+  const spinning = reducedMotionQuery?.matches ? 1 : Math.floor(now / 34) % 4;
+  const blade = [141, 118, 84, 126][spinning];
+  if (rise > 0) {
+    const wash = 1 - rise;
+    sceneryRect(ctx, `rgba(216,191,165,${wash * 0.31})`, x - 151, GROUND - 12, 302, 3);
+    sceneryRect(ctx, `rgba(216,191,165,${wash * 0.22})`, x - 181, GROUND - 4, 346, 2);
+  }
+  block("#232b39", -161, -64, 144, 21);
+  block("#5d6e72", -159, -63, 135, 8);
+  block("#3e515d", -166, -95, 14, 40);
+  block("#788790", -166, -93, 5, 37);
+  block("#222936", -177, -83, 35, 3);
+  block("#252c38", -75, -77, 165, 49);
+  block("#334750", -63, -87, 141, 58);
+  block("#47606a", -70, -74, 164, 38);
+  block("#263443", 91, -64, 15, 22);
+  block("#7a8a91", -58, -84, 130, 4);
+  block("#202733", 34, -79, 45, 37);
+  block("#ab9ca7", 39, -75, 33, 24);
+  block("#c8b3b0", 39, -75, 21, 4);
+  block("#a09da4", 72, -67, 14, 16);
+  block("#232d38", -28, -78, 51, 45);
+  const open = Math.min(smooth01((millis - ROOF_BOARD_MS + 655) / 325), smooth01((ROOF_BOARD_MS + 370 - millis) / 255));
+  const panel = Math.round(39 * (1 - open));
+  block("#192231", -22, -72, 39, 34);
+  block("#59717b", -22, -72, panel, 34);
+  if (panel > 3) block("#9699a1", -25 + panel, -71, 3, 32);
+  block("#d5b583", -70, -41, 169, 5);
+  block("#252c3b", -49, -30, 8, 24);
+  block("#252c3b", 52, -30, 8, 24);
+  block("#232937", -70, -8, 150, 6);
+  block("#838089", -62, -8, 138, 2);
+  block("#252a36", -12, -103, 17, 18);
+  block("#222633", -blade, -105, blade * 2, 4);
+  block("#978f98", -blade, -105, blade * 2, 1);
+  block("#ebe2c6", blade - 21, -105, 19, 3);
+  block("#facd95", 100, -49, 5, 5);
+  block("#f18c78", -158, -65, 6, 5);
+}
+
+function drawPilotArena(boss, now) {
+  const { x, floor } = pilotStageView(boss, now);
+  const viewX = Math.round(x);
+  ctx.save();
+  ctx.translate(-viewX, floor - GROUND);
+  drawRoof(viewX, W, now, x);
+  ctx.restore();
+}
+
+function drawBoardingPlayer() {
+  const { elapsed, hatOn } = state.roof.departure;
+  if (elapsed >= ROOF_BOARD_MS + 70) return;
+  ctx.save();
+  ctx.globalAlpha = 1 - smooth01((elapsed - ROOF_BOARD_MS + 100) / 170);
+  if (elapsed >= ROOF_BOARD_MS - 80) {
+    ctx.beginPath();
+    ctx.rect(ROOF_EXIT - 27, GROUND - 74, 47, 42);
+    ctx.clip();
+  }
+  ctx.translate(0, -Math.round(27 * smooth01((elapsed - ROOF_BOARD_MS + 248) / 248)));
+  drawBeaver(player, Math.floor(elapsed / 95) % 2 ? "stepA" : "stepB", hatOn);
+  ctx.restore();
+}
+
+function drawStairwell(viewY, now) {
+  const top = viewY - 5;
+  const depth = H + Math.abs(MOBILE_WORLD_Y) + 10;
+  sceneryRect(ctx, "#333442", 0, top, W, depth);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(326, top, 319, depth);
+  ctx.clip();
+  drawRoofSky(175, now, viewY + Math.round(viewY * 0.12), 21, false);
+  ctx.restore();
+  sceneryRect(ctx, "#242936", 0, top, 54, depth);
+  sceneryRect(ctx, "#242936", W - 54, top, 54, depth);
+  for (const x of [54, 298, 645, W - 62]) {
+    sceneryRect(ctx, "#222837", x, top, 27, depth);
+    sceneryRect(ctx, "#626174", x + 4, top, 5, depth);
+  }
+  sceneryRect(ctx, "#413f51", 484, top, 8, depth);
+  for (let y = Math.floor(top / 268) * 268; y < top + depth; y += 268) {
+    sceneryRect(ctx, "#292d3c", 53, y, W - 106, 20);
+    sceneryRect(ctx, "#77707c", 53, y, W - 106, 3);
+    for (const x of [114, 825]) {
+      sceneryRect(ctx, "#60505c", x - 14, y + 59, 34, 42);
+      sceneryRect(ctx, "#f4ce98", x, y + 67, 6, 20);
+      sceneryRect(ctx, "rgba(244,178,132,.13)", x - 17, y + 58, 40, 43);
+    }
+  }
+  for (const x of [165, 773]) {
+    sceneryRect(ctx, "#2a303f", x, top, 36, depth);
+    for (let y = Math.floor(top / 37) * 37; y < top + depth; y += 37) {
+      sceneryRect(ctx, "#535465", x + 8, y + 2, 20, 3);
+      sceneryRect(ctx, "#353a4a", x + 12, y + 8, 12, 5);
+    }
+  }
+  for (let i = 1; i < TOWER_STAGE.platforms.length; i++) {
+    const step = TOWER_STAGE.platforms[i];
+    const previous = TOWER_STAGE.platforms[i - 1];
+    if (step.y + 170 < top || step.y > top + depth) continue;
+    const from = i === 1 ? step.baseX - 70 : previous.baseX + previous.w / 2;
+    const to = step.baseX + step.w / 2;
+    if (step.travel) {
+      sceneryRect(ctx, "#313645", step.baseX - step.travel - 17, step.y + 21, step.w + step.travel * 2 + 34, 18);
+      sceneryRect(ctx, "#7b7784", step.baseX - step.travel - 13, step.y + 22, step.w + step.travel * 2 + 26, 3);
+      sceneryRect(ctx, "#252836", step.x + 27, step.y + 17, 18, 17);
+      sceneryRect(ctx, "#252836", step.x + step.w - 45, step.y + 17, 18, 17);
+    } else drawStairFlight(from, previous.y, to, step.y);
+  }
+  for (const step of TOWER_STAGE.platforms.slice(1)) {
+    if (step.y + 35 < top || step.y - 28 > top + depth) continue;
+    sceneryRect(ctx, "#2b2e3b", step.x + 12, step.y + 17, step.w - 24, 14);
+    sceneryRect(ctx, "#4a4e61", step.x, step.y, step.w, 18);
+    sceneryRect(ctx, step.travel ? "#83d0c3" : "#e4c49d", step.x, step.y, step.w, 4);
+    sceneryRect(ctx, "#827789", step.x + 8, step.y + 7, step.w - 16, 3);
+    for (let x = step.x + 13; x < step.x + step.w - 10; x += 32) {
+      sceneryRect(ctx, "#c6a9a0", x, step.y + 12, 4, 3);
+    }
+    for (const x of [step.x + 11, step.x + step.w - 15]) {
+      sceneryRect(ctx, "#777786", x, step.y - 27, 4, 27);
+    }
+  }
+  sceneryRect(ctx, "#2a303d", 0, GROUND, W, H + Math.abs(MOBILE_WORLD_Y) - GROUND);
+  sceneryRect(ctx, "#978986", 0, GROUND, W, 4);
+  if (GROUND > top && TOWER_ENTRY.y < top + depth) drawSlidingDoor(TOWER_ENTRY);
+  if (TOWER_TOP > top && TOWER_TOP - 125 < top + depth) {
+    drawSlidingDoor(TOWER_EXIT, ["#8b7a82", "#665e73", "#a4cdb0"]);
+  }
+}
+
+function drawStairFlight(from, foot, to, landing) {
+  const steps = Math.max(7, Math.floor((foot - landing) / 11));
+  const tread = Math.max(15, Math.abs(to - from) / steps + 9);
+  for (let i = 0; i <= steps; i++) {
+    const x = Math.round(from + (to - from) * i / steps);
+    const y = Math.round(foot + (landing - foot) * i / steps);
+    sceneryRect(ctx, "#292c3a", x - tread / 2, y + 3, tread, 15);
+    sceneryRect(ctx, "#ada0a4", x - tread / 2, y, tread, 3);
+    sceneryRect(ctx, "#6e6778", x - tread / 2, y + 4, tread, 4);
+    sceneryRect(ctx, "#8c7d90", x - tread / 2, y - 32, tread, 3);
+    if (i % 3 === 0) sceneryRect(ctx, "#70677c", x - 1, y - 32, 3, 32);
+  }
 }
 
 function drawPlatforms(left, viewWidth) {
@@ -2708,12 +4100,12 @@ function drawLowCeilings() {
   }
 }
 
-function drawTowerArena() {
+function drawTowerArena(now) {
   const viewX = WORLD_W - W;
   towerSky ??= sceneryLayer(0, paintDuskSky);
   ctx.save();
   ctx.translate(-viewX, 0);
-  drawDuskLayers(viewX, false, ctx, towerSky);
+  drawDuskLayers(viewX, false, now, ctx, towerSky);
   ctx.restore();
 
   sceneryRect(ctx, "#252532", 0, 0, W, 160);
@@ -2854,6 +4246,11 @@ const directorWardrobe = {
 
 function directorDanceRows(rows, side) {
   return rows.map((row, y) => {
+    if (y >= 16 && y <= 28) {
+      const edge = y < 19 ? 5 : 6;
+      const end = y < 19 ? 24 : 23;
+      row = ".".repeat(edge) + row.slice(edge, end);
+    }
     const padded = "..." + row + "...";
     if (side === 0 || y < 29) return padded;
     const stride = Math.min(2, Math.floor((y - 28) / 3));
@@ -2875,6 +4272,76 @@ for (const [look, rows] of Object.entries(directorWardrobe)) {
   directorFrames[look + "StepB"] = directorDanceRows(rows, -1);
 }
 const DIRECTOR = pixelSprite(DIRECTOR_PALETTE, directorFrames, 5);
+const DIRECTOR_SLEEVE = ["#191824", "#435977", "#667f9a", "#7fa558", "#b1ca78"];
+const DIRECTOR_FALL = knockoutSprites(DIRECTOR_PALETTE, DIRECTOR.pixel, [
+  [
+    "..................#########",
+    ".................#haahhhhhh#",
+    "................#hahhhhhggg##",
+    "................##lmmggggggg#",
+    "...............#llm##mggggh#",
+    "..............#lRRgggggmggg#",
+    "..............##nmgmmgggmg##",
+    "...............#ggggggggg##",
+    "...............##ggmmg###...........###",
+    ".........#######ddggg#djj###......##mgg#",
+    ".......##vjjjjv#cww#vvjjssjj##..##lmgg#",
+    ".....##jjjjssjvs#wtt#vjsjsjvjj###gmmg##",
+    "...###jjsjj##svj#wtt#vsqRjjjjjjjj##",
+    "..#mgg#jj#...#ssv#wtr#vssjjssjj##",
+    ".#lmmg###.....#ssv#wr#vssjjjj##",
+    ".#####.........#svj#r#vjjssj#",
+    "................#sjvs#jsjjjs#",
+    "................#dssjsjjRdjs#",
+    "...............#dssjsjjjjssj#",
+    "..............#djssjd#dssjjd#",
+    ".............#djsssd#.#dsssdd#",
+    "............#djjssd#...#djjssd#",
+    "..........##djjssd#.....#djjssd#",
+    "........##djjsddd#.......#djjssd#",
+    ".....###dddddd###.........#ddssd#",
+    "...##aadddddd#...........##dddddd#",
+    "...##########...........#haaaddddd##",
+    "........................############",
+  ],
+  [
+    "........................#########",
+    ".......................#ahhhhhhh##",
+    "....................###hmggghhhgg#",
+    "...................#lmm##mgggggh##",
+    "...................#lRRgggmmggg##",
+    "..........######....#ngeggmggg##",
+    ".........#jjvjjj#####ggmmgg####",
+    ".......##jjjsjsjsjv#cww#jjjvvjj#####",
+    "......#vjjjssjssjvs#wtt#vjsjsjsjjjjj###",
+    ".....#vsqRjjsdjjsv#wttr#vssjjjj##jjjjjj##",
+    "...###jjsjd#djjjsv#wtr#jsjjdj###.###jsjs#",
+    "..#lmg#sj##.#dssjs#r#jssdvd#.......#mggg#",
+    ".#lmmg###..#djsssjsjjssd##.........#lmgg#",
+    ".######...#djjssjddssssdd#..........#####",
+    "........##djjjjdd#djjjsddd##",
+    "......##djjsddd##.#djsjsdddd###",
+    "......#dddddd##...###ddddddddaa#",
+    "....##aahdddd#.......###########",
+    "....##########",
+  ],
+  [
+    ".........######.............................",
+    ".......##vjjjjj##..................#######...",
+    "......#djjjsssjjs##....#######...##haahhh##..",
+    ".....#djjsjsjdjjjsj####vvjjjj####hahhhhhhg#.",
+    "....#ddjjssjd#ddjssjsjvjjjsv##ww#hllmmgggg#.",
+    "...#dsssddd##.#dssjjjjvjjjsv#wtt#lmg###mgg#.",
+    "..#dddssdd#...#dsssssjjjsqR#wttr#llmmmgggg#.",
+    ".#aaddddd######djjjjjsjRqsj#trr#lRmmggggg##.",
+    "#ahaaddddddd###djjsssjjjjsvjsrr#lmRRgggg##..",
+    "############...##djjsjjjjsjvdss###ggggg###..",
+    ".....#adddd######ddjjsdjjsjjj##cww#######....",
+    ".....#################dddd###lmmgg#.........",
+    "............................#lmgggg#........",
+    ".............................#######........",
+  ],
+]);
 
 function directorAppearance(boss) {
   const health = boss.hp / boss.maxHp;
@@ -2882,6 +4349,10 @@ function directorAppearance(boss) {
 }
 
 function drawDirector(boss, now) {
+  if (state.knockout?.loser === "boss") {
+    drawKnockout(DIRECTOR_FALL, DIRECTOR_X, DIRECTOR_FLOOR, 1, false);
+    return;
+  }
   const beat = danceBeat(boss, now);
   const hitAge = now - (boss.lastHitAt ?? -Infinity);
   const missAge = now - (boss.lastMissAt ?? -Infinity);
@@ -2893,17 +4364,197 @@ function drawDirector(boss, now) {
   const lunge = striking ? -Math.sin(Math.PI * missAge / 270) * 42 : 0;
   const dx = Math.round((sway + recoil + lunge) * motion / 5) * 5;
   const hop = Math.round((beat.pulse * 9 + recoil * 0.3) * motion / 5) * 5;
-  const pose = striking ? "StepB" : recoiling ? "StepA" : beat.side > 0 ? "StepB" : "StepA";
+  const gesture = striking ? 1 : recoiling ? 4 : danceAccent(beat);
+  const pose = beat.side > 0 ? "StepB" : "StepA";
+  const center = DIRECTOR_X + dx;
+  const top = DIRECTOR_FLOOR - DIRECTOR.h - hop;
+  const [left, right] = DIRECTOR_ARMS[gesture];
   sceneryRect(ctx, "#272a38", DIRECTOR_X - 58 + dx, DIRECTOR_FLOOR - 1, 120, 4);
-  drawPixelSprite(DIRECTOR, directorAppearance(boss) + pose, DIRECTOR_X - DIRECTOR.w / 2 + dx,
-    DIRECTOR_FLOOR - DIRECTOR.h - hop, false,
+  drawDanceArm(center - 36, top + 83, DIRECTOR.pixel, left, 2, DIRECTOR_SLEEVE);
+  drawDanceArm(center + 32, top + 81, DIRECTOR.pixel, right, 2, DIRECTOR_SLEEVE);
+  drawPixelSprite(DIRECTOR, directorAppearance(boss) + pose, center - DIRECTOR.w / 2,
+    top, false,
     now < boss.hitFlashUntil - 70 ? DIRECTOR_PALETTE.l : undefined);
+}
+
+const PILOT_INK = {
+  d: "#252535", b: "#394059", l: "#586982", g: "#9bd9dc", w: "#edffd9",
+  r: "#d27b61", s: "#97516a", m: "#526b72", k: "#302d45",
+  v: "#691e39", u: "#a33d54", q: "#ef726a",
+};
+const PILOT_ROWS = [
+  "........####...........",
+  ".......#lbbb#..........",
+  "......#lbbddk#.........",
+  "......#bbdddk#.........",
+  ".....#lgggldk#.........",
+  ".....#gwwg#dk#.........",
+  ".....#gggl#dk#.........",
+  "......#ddddd#..........",
+  ".......#ddd#...........",
+  "......#ddkk##..........",
+  "......#ssrrs###........",
+  ".....#bssrrs#ss##......",
+  "....#lbbsss#ssssr##....",
+  "....#bbbmsdd#..#ssr###.",
+  "....#bblmgdd#...#ssrrs#",
+  ".....#bwmgdk#....#####.",
+  ".....#mggddk#..........",
+  ".....#mldddk#..........",
+  ".....#blbddk#..........",
+  ".....#bbddkk#..........",
+  ".....#lrrs##...........",
+  ".....#bbrbk#...........",
+  "....#blbddk#...........",
+  "....#ldbdddk#..........",
+  "....#ld#bdkk#..........",
+  "....#ld##bdk#..........",
+  "...#bdd#.#bdk#.........",
+  "...#bld#.#bdk#.........",
+  "...#bdd#..#bdk#........",
+  "...#bd#...#bdk#........",
+  "..#bdd#....#bdk#.......",
+  "..#bdd#....#bdk#.......",
+  "..#dd#.....#bdk#.......",
+  "..#dd#.....#ddk#.......",
+  ".##dd#.....#ddd#.......",
+  "#dddk#....##dddk#......",
+  "######....#######......",
+];
+const PILOT_WOUNDS = [
+  [[6, 6, "u"], [13, 9, "uv"], [17, 7, "u"], [24, 5, "v"]],
+  [[5, 6, "qv"], [14, 8, "qvu"], [15, 7, "vu"], [21, 7, "u"], [26, 5, "vu"]],
+  [[3, 10, "v"], [7, 7, "uvv"], [12, 6, "v"], [16, 6, "uvqv"], [18, 8, "quv"],
+    [22, 6, "vuq"], [27, 4, "uq"], [31, 4, "v"]],
+];
+
+function injuredPilotRows(rows, phase) {
+  const damaged = rows.map((row) => row.split(""));
+  for (const layer of PILOT_WOUNDS.slice(0, phase)) for (const [y, x, ink] of layer) {
+    for (let i = 0; i < ink.length; i++) {
+      const px = damaged[y]?.[x + i];
+      if (px && px !== "." && px !== "#") damaged[y][x + i] = ink[i];
+    }
+  }
+  return damaged.map((row) => row.join(""));
+}
+
+const PILOT = (() => {
+  const crossed = withPixelRows(PILOT_ROWS, 24, [
+    ".....#lbdk#............", ".....#lddk#............", "......#bdk#............",
+    "......#bdk#............", "......#bdd#............", ".......#bd#............",
+    "......#bdd#............", ".....#bdddk#...........", "....#bdd#dk#...........",
+    "....#dd##dd#...........", "...#ddd#.##d#..........", "..#dddd#.##dd#.........", "..#######.#####........",
+  ]);
+  const poses = {};
+  for (const [name, rows] of [["stride", PILOT_ROWS], ["cross", crossed]]) {
+    for (let phase = 0; phase <= 3; phase++) poses[name + phase] = injuredPilotRows(rows, phase);
+  }
+  return pixelSprite(PILOT_INK, poses, 5);
+})();
+const PILOT_FALL = knockoutSprites(PILOT_INK, 5, [
+  [...injuredPilotRows(PILOT_ROWS, 3).slice(0, 25), "...#bldbuvk#....", "..#dd##dkkk#....", "..##########...."],
+  [
+    "..#####..................", ".#blbbd##................", "#ggubvddk#...............",
+    "#wuvqdgddds###...........", "##dddddkssssdb###........", "..##dddkssrbbbbd###......",
+    "....##srr#bbbqubbdd###...", "......##bdddddvbbbdddk#..", "........##dkdd##ddddkk#..",
+    "..........######dk###....", "...............####......",
+  ],
+  [
+    "....#######................", "..##bbllbdd#...............", ".#lguvgddddk####...........",
+    ".#ggqvdkkk#ssrbb####.......", "..#ddukkkssrsbuvddkk####...",
+    "...###ddksrbbqubbddkkddd#..", ".##rrss##ddddd##dkddddddk#.",
+    "#srrrrs#..################.", ".######....................",
+  ],
+]);
+const PILOT_SLEEVE = ["#191824", PILOT_INK.d, PILOT_INK.l, PILOT_INK.b, PILOT_INK.g];
+const PILOT_ARMS = [
+  [[-2, 5, -2, 9], [3, 4, 3, 8]],
+  [[-6, -2, -10, -5], [5, 3, 8, 0]],
+  [[-4, 2, -6, 4], [4, -4, 6, -9]],
+  [[-6, 0, -8, -8], [5, 1, 10, -2]],
+  [[-4, 2, -3, -3], [4, -1, 6, -4]],
+];
+
+function drawPilotBlade(x, y, show) {
+  const length = Math.round(69 * show);
+  if (length <= 3) return;
+  const pitch = -0.07 - show * 0.53;
+  for (let distance = 0; distance < length; distance += 3) {
+    const tip = distance / length;
+    const px = Math.round(x - distance);
+    const py = Math.round(y + distance * pitch - 7 * tip ** 2);
+    sceneryRect(ctx, "#344151", px, py - 1, 4, tip > 0.89 ? 3 : 6);
+    sceneryRect(ctx, tip > 0.9 ? "#fff2ca" : "#c8e1de", px, py, 3, 2);
+  }
+  sceneryRect(ctx, "#d0a76d", Math.round(x), Math.round(y) - 4, 4, 11);
+}
+
+function drawPilotBody(boss, now, center, floor) {
+  const age = boss ? now - boss.startedAt : 0;
+  const rhythm = boss ? Math.max(0, age - 1030) / boss.score.beatMs : 0;
+  const hit = now - (boss?.lastHitAt ?? -Infinity);
+  const miss = now - (boss?.lastMissAt ?? -Infinity);
+  const recoil = hit < miss && hit >= 0 && hit < 285 ? Math.sin(Math.PI * hit / 285) : 0;
+  const lunge = miss < hit && miss >= 0 && miss < 290 ? Math.sin(Math.PI * miss / 290) : 0;
+  const motion = reducedMotionQuery?.matches ? 0.24 : 1;
+  const sway = Math.sin(Math.PI * rhythm);
+  const step = sway * sway;
+  const x = center + Math.round((22 * recoil - 27 * lunge + 18 * sway) * motion);
+  const y = floor - PILOT.h - Math.round((step * 7 - recoil * 5) * motion);
+  const accent = Math.floor(rhythm);
+  const position = smooth01(rhythm - accent);
+  const from = PILOT_ARMS[accent % 4];
+  const to = PILOT_ARMS[(accent + 1) % 4];
+  const blade = boss ? smooth01((age - 480) / 520) * smooth01((1800 - age) / 410) : 0;
+  const arms = from.map((arm, i) => arm.map((v, j) => {
+    const dance = v + (to[i][j] - v) * position;
+    const reaction = recoil * (PILOT_ARMS[4][i][j] - dance) + lunge * 0.65 * (PILOT_ARMS[1][i][j] - dance);
+    const windup = blade * (PILOT_ARMS[1][i][j] - dance);
+    return Math.round(dance + reaction + windup);
+  }));
+  const [left, right] = arms;
+  sceneryRect(ctx, "#252b3a", x - 37, floor - 1, 76, 5);
+  drawDanceArm(x - 25, y + 65, 5, left, 1, PILOT_SLEEVE);
+  drawDanceArm(x + 13, y + 67, 5, right, 1, PILOT_SLEEVE);
+  const phase = boss ? clamp(Math.floor((1 - boss.hp / boss.maxHp) * 4), 0, 3) : 0;
+  const pose = "stride" + phase;
+  drawPixelSprite(PILOT, pose, x - PILOT.w / 2, y, false,
+    now < boss?.hitFlashUntil - 42 ? PILOT_INK.l : undefined);
+  drawPilotBlade(x - 25 + left[2] * 5, y + 65 + left[3] * 5, blade);
+}
+
+function drawPilot(boss, now) {
+  if (state.knockout?.loser === "boss") {
+    drawKnockout(PILOT_FALL, PILOT_CENTER_X, DIRECTOR_FLOOR, 1, false);
+    return;
+  }
+  const view = pilotStageView(boss, now);
+  drawPilotBody(boss, now, PILOT_ARENA_X + PILOT_CENTER_X - Math.round(view.x), view.floor);
 }
 
 const BEAVER_PALETTE = {
   o: "#be6839", h: "#eb9a58", d: "#8b442e", s: "#582c2c",
   t: "#fff0ce", n: "#452830", k: "#34303b", b: "#ad754b", l: "#e5c68a",
+  r: "#ae3649", v: "#63374d", u: "#a96979", z: "#721f39", q: "#ef6555",
 };
+const BEAVER_INJURIES = {
+  standing: [
+    [[8, 9, "u"], [9, 8, "uv"], [12, 8, "u"], [13, 8, "vu"]],
+    [[7, 10, "uv"], [8, 10, "v"], [8, 12, "u"], [9, 10, "vvu"], [10, 9, "zr"],
+      [10, 12, "r"], [13, 9, "rz"], [14, 6, "vru"]],
+    [[6, 9, "uv"], [7, 8, "vuvv"], [8, 7, "zu"], [9, 7, "vr"], [9, 12, "vq"],
+      [10, 8, "zrq"], [10, 12, "zr"], [11, 6, "rz"], [11, 10, "vzq"], [12, 6, "vrr"],
+      [12, 10, "zrq"], [13, 11, "rq"], [14, 7, "zr"], [15, 8, "vzr"], [16, 7, "r"]],
+  ],
+  crouching: [
+    [[6, 9, "u"], [7, 8, "uv"], [9, 8, "vu"]],
+    [[5, 11, "uv"], [6, 11, "v"], [6, 13, "u"], [7, 10, "vv"], [8, 10, "zr"], [9, 6, "vru"]],
+    [[5, 8, "uvv"], [6, 7, "rv"], [6, 13, "vq"], [7, 7, "zrq"], [7, 11, "zr"],
+      [8, 6, "vrr"], [8, 9, "zrq"], [8, 12, "r"], [9, 5, "z"], [9, 10, "zr"]],
+  ],
+};
+const BEAVER_WOUND_INK = new Set("ohdsvurzq");
 const BEAVER_STANDING_ROWS = [
   "......######......",
   ".....#kkkkkk#.....",
@@ -2953,13 +4604,31 @@ const BEAVER_LOW_HATLESS_ROWS = [
   ".....#ddohhho##...",
 ];
 
-function beaverSprite(poses, hatless, mouth, mouthRow) {
+function beaverDamagePhase(hp) {
+  return clamp(Math.floor((100 - hp) / 25), 0, 3);
+}
+
+function damageBeaverRows(rows, layers, phase) {
+  const damaged = rows.map((row) => row.split(""));
+  for (const layer of layers.slice(0, phase)) {
+    for (const [y, x, ink] of layer) {
+      for (let i = 0; i < ink.length; i += 1) {
+        if (BEAVER_WOUND_INK.has(damaged[y][x + i])) damaged[y][x + i] = ink[i];
+      }
+    }
+  }
+  return damaged.map((row) => row.join(""));
+}
+
+function beaverSprite(poses, hatless, injuries) {
   const frames = {};
   for (const [name, rows] of Object.entries(poses)) {
     frames[name] = rows;
     frames[name + "Bare"] = withPixelRows(rows, 0, hatless);
-    frames[name + "Open"] = withPixelRows(rows, mouthRow, mouth);
-    frames[name + "OpenBare"] = withPixelRows(frames[name + "Open"], 0, hatless);
+    for (let phase = 1; phase <= injuries.length; phase += 1) {
+      frames[name + phase] = damageBeaverRows(rows, injuries, phase);
+      frames[name + "Bare" + phase] = damageBeaverRows(frames[name + "Bare"], injuries, phase);
+    }
   }
   return pixelSprite(BEAVER_PALETTE, frames);
 }
@@ -2992,6 +4661,17 @@ const BEAVER_STANDING = beaverSprite({
   stepA: withPixelRows(BEAVER_STANDING_ROWS, 13, [".#s#ddoohhoos#....","#sds#ddooooso#....","#dsds#dddddd##....",".#######so#ooh#...","......#####..####."]),
   stepB: withPixelRows(BEAVER_STANDING_ROWS, 13, ["..#s#ddohhoos#....",".#sd#ddooooso#....","##sds#ddddds#.....","#ds#####ooh###....",".##..##########..."]),
   air: withPixelRows(BEAVER_STANDING_ROWS, 13, [".#s#ddoohhoos#....","#sds#ddooohso#....","#dsds#ddo#hh##....",".######do####.....","......#####......."]),
+  pawUp: withPixelRows(BEAVER_STANDING_ROWS, 11, [
+    "...#dooohhohhtt##.", "..#ddooohhhod#ho#.", ".#s#ddoohhoohhd#..",
+    "#sds#ddoooooo##...", "#dsds#ddddds##....", ".#######od#oh##...", "......####.####...",
+  ]),
+  pawOut: withPixelRows(BEAVER_STANDING_ROWS, 12, [
+    "..#ddooohhhod##...", ".#s#ddoohhoohh##..", "#sds#ddoooooohho#.",
+    "#dsds#ddddds####..", ".######doo#ooh#...", "......#########...",
+  ]),
+  fire: withPixelRows(BEAVER_STANDING_ROWS, 11, [
+    "...#dooohhohh##...", "..#ddooohhohd#....", ".#s#ddoohhos#.....",
+  ]),
   throw: withPixelRows(BEAVER_STANDING_ROWS, 12, [
     "..#ddooohh#ohh#...",
     ".#s#ddoohh#hh##...",
@@ -3012,7 +4692,7 @@ const BEAVER_STANDING = beaverSprite({
   "..####d#ooh##.....",
   "...#########......",
   ]),
-}, BEAVER_HATLESS_ROWS, ["....#doooohhoo##n#","....#ddooohhhh###.","...#dooohhott#####"], 9);
+}, BEAVER_HATLESS_ROWS, BEAVER_INJURIES.standing);
 
 const BEAVER_CROUCHING = beaverSprite({
   idle: BEAVER_CROUCH_ROWS,
@@ -3023,6 +4703,9 @@ const BEAVER_CROUCHING = beaverSprite({
   stepB: withPixelRows(BEAVER_CROUCH_ROWS, 9, [
     "#sdss#dddohhhtt#..",
     "###########..###..",
+  ]),
+  fire: withPixelRows(BEAVER_CROUCH_ROWS, 8, [
+    ".#sdsoooohhhho###.", "#sdss#dddoohho##..",
   ]),
   windup: withPixelRows(BEAVER_CROUCH_ROWS, 6, [
     "....##doohhho##...",
@@ -3036,7 +4719,81 @@ const BEAVER_CROUCHING = beaverSprite({
     "..#oo#dddodos#....",
   "..############....",
   ]),
-}, BEAVER_LOW_HATLESS_ROWS, ["..#sdddoohhoo##n#.",".#sdsoooohhhho###.","#sdss#dddoot######"], 7);
+}, BEAVER_LOW_HATLESS_ROWS, BEAVER_INJURIES.crouching);
+
+const BEAVER_FALL = knockoutSprites(BEAVER_PALETTE, BEAVER_STANDING.pixel, [
+  [
+    "......##...........",
+    ".....#ho##.........",
+    "....#hohho#........",
+    "...#dohhhoo###.....",
+    "...#dooohohoo##....",
+    "...#dov#vvrqhhon#..",
+    "...#ddvuvrzhhh##...",
+    "....#ddoozrott#....",
+    "....#ddooooo###....",
+    "...#ddvzrqod#oh##..",
+    "..#ssddrzrho#ohh#..",
+    ".#sdd#dddddo####...",
+    "#dsds#ddddddo#.....",
+    "######dddodoo##....",
+    "......#########....",
+  ],
+  [
+    ".....##..............",
+    "...##ho###...........",
+    "..#odohhho###........",
+    ".#ddoohohohoo##......",
+    ".#ddoov#vvrqoon#.....",
+    "..#ddovrzhhott####...",
+    "...#dddzzrqdd#ooh##..",
+    "...#sdddooodv#ohhh#..",
+    "..#dsds#dddddo####...",
+    ".#dsds#ddoddoo#......",
+    "..################...",
+  ],
+  [
+    ".....##.....#####.........",
+    "...##ho###.#oohho###......",
+    "..#dohhoo###oohhhooo##....",
+    ".#ddouvvvoo#oohzroo#ds##..",
+    "#nhoonnvrq#ddorzqdo#dds##.",
+    "#ott#ddrzqovrzrodds#sddss#",
+    ".########dddddooddd######.",
+    "....#hhd#####dd###........",
+    "....#####...#####.........",
+  ],
+]);
+const BEAVER_KO_HAT = pixelSprite(BEAVER_PALETTE, {
+  idle: ["..####..", ".#kkkl#.", ".#kbkk#.", "##lkk###", "########"],
+});
+
+function knockoutSprites(palette, pixel, frames) {
+  return frames.map((rows) => pixelSprite(palette, { idle: rows }, pixel));
+}
+
+function drawKnockout(sprites, center, foot, direction, flip) {
+  const fall = state.knockout;
+  const timing = KNOCKOUT_BEATS[fall.loser];
+  const index = fall.elapsed >= timing.land ? 2 : fall.elapsed >= timing.collapse ? 1 : 0;
+  const sprite = sprites[index];
+  const progress = clamp(fall.elapsed / timing.land, 0, 1);
+  const travel = direction * timing.travel[index];
+  const farEdge = state.mode === "boss" ? W : state.stage.width;
+  const x = clamp(center + travel, sprite.w / 2, farEdge - sprite.w / 2);
+  const base = foot + (fall.floor - foot) * progress * progress;
+  drawPixelSprite(sprite, "idle", x - sprite.w / 2, base - sprite.h, flip);
+  return { x, base, index };
+}
+
+function drawFallenHero() {
+  const fall = state.knockout;
+  const { x, base, index } = drawKnockout(BEAVER_FALL, fall.x, fall.foot, -fall.facing, fall.facing < 0);
+  if (!fall.hatOn) return;
+  const drift = [6, 28, 51][index] * fall.facing;
+  const y = index === 2 ? base - BEAVER_KO_HAT.h : base - BEAVER_FALL[index].h - [7, 18][index];
+  drawPixelSprite(BEAVER_KO_HAT, "idle", x + drift - BEAVER_KO_HAT.w / 2, y, fall.facing < 0);
+}
 
 const FEDORA = pixelSprite(BEAVER_PALETTE, { idle: BEAVER_STANDING_ROWS.slice(0, 6) }, 3);
 
@@ -3055,7 +4812,7 @@ const player = {
   ammo: 3,
   invulnerableUntil: 0,
   lockedUntil: 0,
-  spitUntil: 0,
+  shot: null,
   throwUntil: 0,
   slam: false,
   crouching: false,
@@ -3064,14 +4821,22 @@ const player = {
   dropThroughUntil: 0,
 };
 
-function drawBeaver(actor, pose, open, hatOn, flashColor) {
+function drawBeaver(actor, pose, hatOn, flashColor) {
   const sprite = actor.crouching ? BEAVER_CROUCHING : BEAVER_STANDING;
-  const frame = pose + (open ? "Open" : "") + (hatOn ? "" : "Bare");
+  const frame = pose + (hatOn ? "" : "Bare") + (beaverDamagePhase(player.hp) || "");
   drawPixelSprite(sprite, frame, actor.x, actor.y, actor.facing < 0, flashColor);
 }
 
 function drawPlayer(now) {
-  if (now < player.invulnerableUntil && Math.floor(now / 70) % 2 === 0) return;
+  if (state.knockout?.loser === "player") {
+    drawFallenHero();
+    return;
+  }
+  const flash = now < player.invulnerableUntil && Math.floor(now / 85) % 2 === 0 ? BEAVER_PALETTE.h : undefined;
+  if (player.shot && now - player.shot.at < 145) {
+    drawRevolverPose(player.shot, now, flash);
+    return;
+  }
   const tail = state.attacks.find((attack) => attack.kind === "tail");
   if (tail) {
     drawBeaverTailAttack(player, tail, !state.hat);
@@ -3081,8 +4846,30 @@ function drawPlayer(now) {
   let pose = "idle";
   if (!player.crouching && now < player.throwUntil) pose = "throw";
   else if (!player.crouching && (!player.grounded || slamImpact)) pose = "air";
-  else if (Math.abs(player.vx) > 25) pose = Math.floor(now / (player.crouching ? 140 : 95)) % 2 ? "stepA" : "stepB";
-  drawBeaver(player, pose, now < player.spitUntil, !state.hat);
+  else if (state.walking) pose = Math.floor(state.walkDistance / (player.crouching ? 15 : 30)) % 2 ? "stepB" : "stepA";
+  drawBeaver(player, pose, !state.hat, flash);
+}
+
+function drawRevolverPose(shot, now, flash) {
+  const age = now - shot.at;
+  const { x, y } = shotOrigin(player, shot.facing);
+  drawBeaver({ ...player, facing: shot.facing }, "fire", !state.hat, flash);
+  ctx.save();
+  ctx.translate(Math.round(x), Math.round(y));
+  ctx.scale(shot.facing, 1);
+  ctx.rotate(shot.angle - (age >= 42 ? 0.18 * (1 - age / 145) : 0));
+  sceneryRect(ctx, "#181319", -14, -6, 16, 13);
+  sceneryRect(ctx, "#181319", 0, -6, 11, 9);
+  sceneryRect(ctx, "#cdc2af", -10, -5, 18, 3);
+  sceneryRect(ctx, "#716776", -12, -1, 13, 6);
+  sceneryRect(ctx, "#a89e91", -7, 0, 5, 4);
+  sceneryRect(ctx, "#382c37", -11, 5, 7, 8);
+  sceneryRect(ctx, BEAVER_PALETTE.h, -17, 5, 9, 7);
+  if (age < 42) {
+    sceneryRect(ctx, "#e78958", 10, -7, 11, 12);
+    sceneryRect(ctx, "#ffe9a8", 10, -3, 15, 4);
+  }
+  ctx.restore();
 }
 
 const ENEMY_ART = {
@@ -3273,10 +5060,25 @@ function drawEnemies(now) {
     const color = art.palette[art.accent];
     const warning = now < enemy.warningUntil;
     const flash = now < enemy.hitUntil;
-    const flip = enemy.kind === "sprinter" ? enemy.facing < 0 : !enemy.passive && (Math.abs(enemy.vx) > 20 && enemy.grounded && !flash
-      ? enemy.vx < 0
-      : player.x + player.w / 2 < enemy.x + enemy.w / 2);
-    drawPixelSprite(sprite, enemyPose(enemy, now), enemy.x, enemy.y, flip, flash ? color : undefined);
+    const dx = player.x + player.w / 2 - enemy.x - enemy.w / 2;
+    if (enemy.kind === "sprinter" || enemy.behavior === "patrol") enemy.renderFacing = enemy.facing;
+    else if (enemy.passive) enemy.renderFacing = 1;
+    else if (!flash && Math.abs(dx) >= 16) enemy.renderFacing = Math.sign(dx);
+    const flip = enemy.renderFacing < 0;
+    if (enemy.crawling) {
+      ctx.save();
+      ctx.translate(Math.round(enemy.x), Math.round(enemy.y));
+      ctx.scale(1, enemy.h / sprite.h);
+      drawPixelSprite(sprite, enemyPose(enemy, now), 0, 0, flip, flash ? color : undefined);
+      ctx.restore();
+    } else drawPixelSprite(sprite, enemyPose(enemy, now), enemy.x, enemy.y, flip, flash ? color : undefined);
+    if (enemy.muzzle && now < enemy.muzzle.until) {
+      const { x, y, until } = enemy.muzzle;
+      const size = until - now > 50 ? 8 : 5;
+      sceneryRect(ctx, "#ff986e", Math.round(x) - size, Math.round(y) - 2, size * 2, 4);
+      sceneryRect(ctx, "#ff986e", Math.round(x) - 2, Math.round(y) - size, 4, size * 2);
+      sceneryRect(ctx, "#fff3c9", Math.round(x) - 3, Math.round(y) - 3, 6, 6);
+    }
     if (warning) {
       ctx.strokeStyle = "#f4ecd5";
       ctx.lineWidth = 2;
@@ -3302,6 +5104,7 @@ function drawBeaverTailAttack(actor, attack, hatOn, blockAtDoor = true) {
   const columns = reach > 0 ? Math.max(0, Math.floor((reach + direction * (x - rootX)) / pixel)) : 0;
   const swing = attack.age < 55 ? -pixel : attack.age > 115 ? pixel : 0;
   const paddle = [2, 2, 3, 3, 4, 5, 6, 7, 7, 7, 7, 6, 5, 4, 3, 2];
+  const damage = beaverDamagePhase(player.hp);
   for (let column = 0; column < columns; column += 1) {
     const profile = Math.min(paddle.length - 1, Math.floor(column * paddle.length / columns));
     const height = Math.min(paddle[profile], Math.floor((columns + 2) / 2));
@@ -3314,11 +5117,17 @@ function drawBeaverTailAttack(actor, attack, hatOn, blockAtDoor = true) {
     if (cells > 2) {
       sceneryRect(ctx, BEAVER_PALETTE.s, left, top + pixel, pixel, (cells - 2) * pixel);
       if (cells >= 5) sceneryRect(ctx, BEAVER_PALETTE.d, left, top + pixel, pixel, 2 * pixel);
+      const woundColumn = Math.floor(columns * 0.54);
+      if (damage > 0 && (column === woundColumn || (damage === 3 && column === woundColumn + 1))) {
+        const ink = damage === 3 ? (column === woundColumn ? BEAVER_PALETTE.z : BEAVER_PALETTE.r) : damage === 2 ? BEAVER_PALETTE.r : BEAVER_PALETTE.v;
+        const stainHeight = Math.min(damage, cells - 2) * pixel;
+        sceneryRect(ctx, ink, left, top + pixel, pixel, stainHeight);
+      }
     }
   }
   const turned = attack.age >= 15 && attack.age < 182;
   const pose = !turned ? "windup" : attack.age < 115 ? "spin" : "spinRecover";
-  drawBeaver({ ...actor, facing: turned ? -direction : direction }, pose, false, hatOn);
+  drawBeaver({ ...actor, facing: turned ? -direction : direction }, pose, hatOn);
 }
 
 function drawAttacks() {
@@ -3341,6 +5150,16 @@ function drawPickups() {
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(pulse, pulse);
+    if (pickup.kind === "ammo") {
+      sceneryRect(ctx, "#283443", -12, -9, 24, 18);
+      sceneryRect(ctx, "#83bfbd", -12, 6, 24, 3);
+      for (const x of [-7, -1, 5]) {
+        sceneryRect(ctx, "#e5aa73", x, -5, 3, 10);
+        sceneryRect(ctx, "#fff0bc", x, -6, 3, 3);
+      }
+      ctx.restore();
+      continue;
+    }
     ctx.fillStyle = "#d74742";
     ctx.fillRect(-9, -4, 18, 10);
     ctx.fillRect(-5, -8, 10, 18);
@@ -3352,16 +5171,32 @@ function drawPickups() {
 }
 
 const projectileSprites = new Map();
+let bulletHalo;
 
-function projectileSprite(radius, hostile) {
-  const key = `${radius}:${hostile}`;
+function drawBulletHalo(x, y) {
+  if (!bulletHalo) {
+    bulletHalo = document.createElement("canvas");
+    bulletHalo.width = bulletHalo.height = 52;
+    const paint = bulletHalo.getContext("2d");
+    const halo = paint.createRadialGradient(26, 26, 2, 26, 26, 26);
+    halo.addColorStop(0, "rgba(255,232,181,.74)");
+    halo.addColorStop(0.35, "rgba(255,192,132,.48)");
+    halo.addColorStop(0.7, "rgba(229,115,91,.18)");
+    halo.addColorStop(1, "rgba(229,115,91,0)");
+    sceneryRect(paint, halo, 0, 0, 52, 52);
+  }
+  ctx.drawImage(bulletHalo, x - 26, y - 26);
+}
+
+function projectileSprite(radius) {
+  const key = radius;
   if (projectileSprites.has(key)) return projectileSprites.get(key);
 
   const center = Math.ceil(radius * 2.8);
   const sprite = document.createElement("canvas");
   sprite.width = sprite.height = center * 2;
   const paint = sprite.getContext("2d");
-  const glow = hostile ? "255,104,75" : "104,255,164";
+  const glow = "255,104,75";
   const halo = paint.createRadialGradient(center, center, radius * 0.6, center, center, center);
   halo.addColorStop(0, `rgba(${glow},.88)`);
   halo.addColorStop(0.42, `rgba(${glow},.36)`);
@@ -3374,19 +5209,32 @@ function projectileSprite(radius, hostile) {
     paint.arc(center + offset, center + offset, size, 0, Math.PI * 2);
     paint.fill();
   }
-  disk(hostile ? "#6a303e" : "#274e51", radius);
-  disk(hostile ? "#ff8e69" : "#b9f581", radius - 1.5);
-  disk(hostile ? "#fff2cc" : "#f2ffdc", radius * 0.43, -1.5);
+  disk("#6a303e", radius);
+  disk("#ff8e69", radius - 1.5);
+  disk("#fff2cc", radius * 0.43, -1.5);
   projectileSprites.set(key, sprite);
   return sprite;
 }
 
 function drawProjectiles() {
-  for (const [shots, hostile] of [[state.projectiles, false], [state.enemyProjectiles, true]]) {
-    for (const shot of shots) {
-      const sprite = projectileSprite(shot.r, hostile);
-      ctx.drawImage(sprite, shot.x - sprite.width / 2, shot.y - sprite.height / 2);
-    }
+  for (const shot of state.projectiles) {
+    const x = Math.round(shot.x);
+    const y = Math.round(shot.y);
+    drawBulletHalo(x, y);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(Math.atan2(shot.vy, shot.vx));
+    sceneryRect(ctx, "rgba(255,154,88,.23)", -27, -5, 32, 10);
+    sceneryRect(ctx, "#d88455", -19, -2, 13, 4);
+    sceneryRect(ctx, "#51343c", -8, -5, 15, 10);
+    sceneryRect(ctx, "#e9ab65", -7, -3, 10, 6);
+    sceneryRect(ctx, "#fff3c9", 1, -3, 5, 6);
+    sceneryRect(ctx, "#ffe199", 6, -2, 3, 4);
+    ctx.restore();
+  }
+  for (const shot of state.enemyProjectiles) {
+    const sprite = projectileSprite(shot.r);
+    ctx.drawImage(sprite, shot.x - sprite.width / 2, shot.y - sprite.height / 2);
   }
 }
 
@@ -3458,6 +5306,19 @@ function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
 }
 
+function smooth01(value) {
+  const t = clamp(value, 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+function travel01(value) {
+  const t = clamp(value, 0, 1);
+  const ramp = 0.18;
+  if (t < ramp) return t * t / (2 * ramp * (1 - ramp));
+  if (t > 1 - ramp) return 1 - (1 - t) ** 2 / (2 * ramp * (1 - ramp));
+  return (t - ramp / 2) / (1 - ramp);
+}
+
 function approach(value, target, amount) {
   if (value < target) return Math.min(target, value + amount);
   return Math.max(target, value - amount);
@@ -3475,13 +5336,17 @@ function frame(time) {
     if (state.openingAt !== null && time - state.openingAt >= OPENING_DURATION) {
       finishPrologueStart(time);
     } else {
-      update(dt, time);
+      update(dt, state.mode === "boss" ? bossPresentationTime(time) : time);
     }
-    if (!state.running && state.mode === "boss" && state.boss?.defeated) updateParticles(dt);
+    if (state.knockout && !state.knockout.shown) {
+      advanceKnockout(dt);
+      updateParticles(dt);
+    }
   }
   updateSoundtrack(time);
-  updateContextHint(time);
-  draw(time);
+  const viewTime = state.mode === "boss" ? bossPresentationTime(time) : time;
+  updateContextHint(viewTime);
+  draw(viewTime);
   pressed.clear();
   requestAnimationFrame(frame);
 }
@@ -3515,6 +5380,8 @@ document.getElementById("storyContinueButton").addEventListener("click", startNe
 document.getElementById("storyBackButton").addEventListener("click", showStartScreen);
 document.getElementById("gameFullscreenButton").addEventListener("click", toggleFullscreen);
 document.getElementById("pauseButton").addEventListener("click", pauseGame);
+document.getElementById("bossStartButton").addEventListener("click", startBriefedBattle);
+ui.bossBriefing.addEventListener("cancel", (event) => event.preventDefault());
 document.getElementById("controlsSettingsButton").addEventListener("click", startControlEdit);
 document.getElementById("controlsDoneButton").addEventListener("click", finishControlEdit);
 document.getElementById("controlsResetButton").addEventListener("click", resetControlLayout);
@@ -3537,10 +5404,12 @@ document.getElementById("restartButton").addEventListener("click", () => {
   state.running = true;
   state.lastTime = performance.now();
 });
-document.getElementById("victoryRestartButton").addEventListener("click", () => {
+function retryRoof() {
+  if (!ui.victory.open) return;
   ui.victory.close();
-  startCampaignPrologue();
-});
+  startCampaignStage({ checkpoint: "roof", hp: 100 }, performance.now());
+}
+document.getElementById("victoryRestartButton").addEventListener("click", retryRoof);
 function finishVictory() {
   ui.victory.close();
   showStartScreen();
@@ -3561,6 +5430,7 @@ bindTouchActivation("storyContinueButton", startNewGame);
 bindTouchActivation("storyBackButton", showStartScreen);
 bindTouchActivation("gameFullscreenButton", toggleFullscreen);
 bindTouchActivation("pauseButton", pauseGame);
+bindTouchActivation("bossStartButton", startBriefedBattle);
 bindTouchActivation("controlsSettingsButton", startControlEdit);
 bindTouchActivation("controlsDoneButton", finishControlEdit);
 bindTouchActivation("controlsResetButton", resetControlLayout);
@@ -3583,10 +5453,7 @@ bindTouchActivation("restartButton", () => {
   state.running = true;
   state.lastTime = performance.now();
 });
-bindTouchActivation("victoryRestartButton", () => {
-  if (ui.victory.open) ui.victory.close();
-  startCampaignPrologue();
-});
+bindTouchActivation("victoryRestartButton", retryRoof);
 bindTouchActivation("victoryMenuButton", finishVictory);
 
 document.querySelectorAll(".touch-button").forEach((button) => {

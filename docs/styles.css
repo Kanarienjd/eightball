@@ -344,7 +344,8 @@ button:hover {
 }
 
 .meter,
-.status {
+.status,
+.ammo-meter {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -356,12 +357,24 @@ button:hover {
   text-shadow: 0 2px #000;
 }
 
-.status {
-  margin-right: auto;
+.status,
+.ammo-meter,
+.meter {
+  white-space: nowrap;
 }
 
-.status span + span {
-  color: #e3bd4e;
+.ammo-meter {
+  color: #f3e7d2;
+  gap: 6px;
+}
+
+.ammo-meter b {
+  color: inherit;
+  font-weight: 800;
+}
+
+#pauseButton {
+  margin-left: auto;
 }
 
 .bar {
@@ -412,6 +425,24 @@ dialog h2 {
   text-transform: uppercase;
 }
 
+.boss-briefing {
+  border-color: #efbd82;
+  background: #272333;
+}
+
+.boss-briefing p {
+  margin: 0 auto 18px;
+  max-width: 33ch;
+  line-height: 1.5;
+}
+
+@media (hover: none) and (pointer: coarse) and (orientation: portrait) {
+  .boss-briefing[open],
+  .boss-briefing::backdrop {
+    display: none;
+  }
+}
+
 .music-setting {
   display: inline-flex;
   min-height: 44px;
@@ -429,10 +460,6 @@ dialog h2 {
 }
 
 @media (max-width: 720px) {
-  .status {
-    display: none;
-  }
-
   .bar {
     width: 90px;
   }
@@ -645,10 +672,12 @@ dialog h2 {
   }
 
   .control-label {
-    margin-top: 4px;
+    max-width: calc(100% - 6px);
+    margin-top: 3px;
     font-size: 8px;
-    line-height: 1;
-    text-transform: uppercase;
+    line-height: 1.05;
+    text-align: center;
+    white-space: normal;
   }
 
   .touch-button.is-pressed {
@@ -665,9 +694,12 @@ dialog h2 {
     gap: 6px;
   }
 
-  .meter {
+  .meter,
+  .status,
+  .ammo-meter {
     min-height: 40px;
     padding: 5px 8px;
+    font-size: 13px;
   }
 
   .hud .icon-button {
@@ -711,17 +743,30 @@ dialog h2 {
     position: fixed;
     z-index: 50;
     inset: 0;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    padding: 28px;
+    color: #fff0d5;
+    background: #302d4d;
+    text-align: center;
+  }
+
+  .rotate-screen canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    image-rendering: pixelated;
+  }
+
+  .rotate-message {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
     gap: 12px;
-    padding: 28px;
-    color: #f4ecd5;
-    background:
-      repeating-linear-gradient(90deg, transparent 0 58px, rgba(20, 14, 2, 0.3) 58px 61px),
-      #cda52d;
-    text-align: center;
     text-shadow: 0 2px #000;
   }
 
@@ -736,12 +781,37 @@ dialog h2 {
   }
 
   .phone-shape {
-    width: 48px;
-    height: 82px;
-    border: 4px solid #f4ecd5;
-    border-radius: 7px;
-    box-shadow: 0 3px #000;
-    transform: rotate(90deg);
+    width: 62px;
+    height: 36px;
+    border: 3px solid #ffdb9d;
+    border-radius: 6px;
+    box-shadow: 0 3px #181925, inset 0 0 0 2px #655066;
+    background: #302d4d;
+  }
+
+  .phone-shape::after {
+    display: block;
+    width: 2px;
+    height: 10px;
+    margin: 10px 0 0 4px;
+    background: #efbd82;
+    content: "";
+  }
+}
+
+@media (hover: none) and (pointer: coarse) and (orientation: landscape) and (max-width: 600px) {
+  .hud {
+    gap: 4px;
+  }
+
+  .hud .bar {
+    width: 52px;
+  }
+
+  .hud .icon-button {
+    width: 36px;
+    min-height: 36px;
+    height: 36px;
   }
 }
 
