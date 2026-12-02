@@ -382,9 +382,8 @@ button:hover {
   display: none;
 }
 
-body:not(.is-control-editing) #mobileControls[data-expedition="flight"] :is(#touchHat, #touchSlam),
-body:not(.is-control-editing) #mobileControls:is([data-expedition="descent"], [data-expedition="base"]) .action-controls,
-body:not(.is-control-editing) #mobileControls[data-expedition="hound"] :is(.movement-controls, #touchJump, #touchCrawl, #touchShot, #touchHat, #touchSlam) {
+body:not(.is-control-editing) #mobileControls[data-expedition="flight"] :is(#touchShot, #touchHat, #touchSlam),
+body:not(.is-control-editing) #mobileControls:is([data-expedition="descent"], [data-expedition="base"]) .action-controls {
   display: none;
 }
 
@@ -1045,5 +1044,63 @@ dialog h2 {
     min-width: calc(var(--control-size, 54) * 1px) !important;
     height: calc(var(--control-size, 54) * 1px) !important;
     min-height: calc(var(--control-size, 54) * 1px) !important;
+  }
+}
+
+@media (hover: none) and (pointer: coarse) and (orientation: landscape) {
+  #mobileControls[data-expedition="flight"] {
+    --flight-pad-size: clamp(44px, 12vh, 60px);
+    --flight-pad-step: calc(var(--flight-pad-size) + 2px);
+    --flight-pad-left: calc(env(safe-area-inset-left) + clamp(16px, 4vw, 40px));
+    --flight-pad-bottom: calc(env(safe-area-inset-bottom) + 12px);
+  }
+
+  body:not(.is-control-editing) #mobileControls[data-expedition="flight"] :is(.move-button, #touchJump, #touchCrawl) {
+    left: calc(var(--flight-pad-left) + var(--flight-pad-column) * var(--flight-pad-step)) !important;
+    bottom: calc(var(--flight-pad-bottom) + var(--flight-pad-row) * var(--flight-pad-step)) !important;
+    top: auto !important;
+    right: auto !important;
+    width: var(--flight-pad-size) !important;
+    min-width: var(--flight-pad-size) !important;
+    height: var(--flight-pad-size) !important;
+    min-height: var(--flight-pad-size) !important;
+    transform: none !important;
+    font-size: 24px;
+  }
+
+  #mobileControls[data-expedition="flight"] .move-button[data-code="ArrowLeft"] {
+    --flight-pad-column: 0;
+    --flight-pad-row: 1;
+  }
+
+  #mobileControls[data-expedition="flight"] .move-button[data-code="ArrowRight"] {
+    --flight-pad-column: 2;
+    --flight-pad-row: 1;
+  }
+
+  #mobileControls[data-expedition="flight"] #touchJump {
+    --flight-pad-column: 1;
+    --flight-pad-row: 2;
+  }
+
+  #mobileControls[data-expedition="flight"] #touchCrawl {
+    --flight-pad-column: 1;
+    --flight-pad-row: 0;
+  }
+
+  body:not(.is-control-editing) #mobileControls[data-expedition="flight"] :is(#touchJump, #touchCrawl) .control-label {
+    display: none;
+  }
+
+  body:not(.is-control-editing) #mobileControls[data-expedition="flight"] :is(#touchJump, #touchCrawl) .control-icon {
+    font-size: 24px;
+  }
+
+  body:not(.is-control-editing) #mobileControls[data-expedition="flight"] #touchTail {
+    left: auto !important;
+    right: calc(env(safe-area-inset-right) + clamp(24px, 9vw, 96px)) !important;
+    top: auto !important;
+    bottom: calc(var(--flight-pad-bottom) + var(--flight-pad-step) * 0.45) !important;
+    transform: none !important;
   }
 }

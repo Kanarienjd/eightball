@@ -386,17 +386,17 @@ const PILOT_HARMONY = [
 const CHASE_HARMONY = [[43, 3], [39, 4], [46, 4], [41, 4]];
 const CHASE_STEP = 0.085;
 
-function makeBossScore(harmony, beatMs, minWindow) {
+function makeBossScore(harmony, beatMs, minWindow, phraseSteps = BOSS_PHRASE_STEPS) {
   const stepMs = beatMs / 4;
-  const steps = harmony.length * BOSS_PHRASE_STEPS;
+  const steps = harmony.length * phraseSteps;
   const chart = harmony.flatMap(([, , line], phrase) =>
-    line.map(([step, midi, hold = 0]) => ({ step: step + phrase * BOSS_PHRASE_STEPS, midi, hold })));
+    line.map(([step, midi, hold = 0]) => ({ step: step + phrase * phraseSteps, midi, hold })));
   for (const [i, note] of chart.entries()) {
     const prev = chart[i - 1]?.step ?? chart.at(-1).step - steps;
     const next = chart[i + 1]?.step ?? steps;
     note.window = Math.min(BOSS_HIT_WINDOW, Math.max(minWindow, Math.floor(Math.min(note.step - prev, next - note.step) * stepMs * 0.47)));
   }
-  return { harmony, chart, beatMs, stepMs, steps, accents: new Set(chart.map(({ step }) => step)) };
+  return { harmony, chart, beatMs, stepMs, steps, phraseSteps, accents: new Set(chart.map(({ step }) => step)) };
 }
 
 const DIRECTOR_SCORE = makeBossScore(BOSS_HARMONY, BOSS_BEAT_MS, 112);
@@ -834,7 +834,7 @@ function playPilotPluck(midi, at, duration, output) {
 function playBossBackingStep(index, at) {
   const score = state.boss.score;
   const phraseStep = index - BOSS_INTRO_STEPS;
-  const phrase = Math.max(0, Math.floor(phraseStep / BOSS_PHRASE_STEPS));
+  const phrase = Math.max(0, Math.floor(phraseStep / score.phraseSteps));
   const tick = (phraseStep < 0 ? index : phraseStep) % 16;
   const [root, third] = score.harmony[phrase % score.harmony.length];
   const accent = phraseStep >= 0 && score.accents.has(phraseStep % score.steps);
@@ -1295,7 +1295,7 @@ function clearInputState() {
   });
 }
 
-function resetWorld(useCheckpoint = true, now = performance.now(), { deferPilot = false } = {}) {
+function resetWorld(useCheckpoint = true, now = performance.now(), { deferPilot = false, autoHound = false } = {}) {
   if (ui.bossBriefing.open) ui.bossBriefing.close();
   clearInputState();
   state.hintPractice.clear();
@@ -1400,7 +1400,8 @@ function resetWorld(useCheckpoint = true, now = performance.now(), { deferPilot 
   } else if (useCheckpoint && save.checkpoint === "pilot" && !deferPilot) {
     startBossBattle(now, "pilot");
   } else if (state.expedition?.kind === "hound") {
-    showBossBriefing(now, "hound");
+    if (autoHound) startBossBattle(now, "hound");
+    else showBossBriefing(now, "hound");
   }
 }
 
@@ -1970,8 +1971,12 @@ function updateRoofDeparture(dt, now) {
   const target = clamp(player.x - W * 0.41, PILOT_ARENA_X, ROOF_WIDTH - W);
   state.cameraX += (target - state.cameraX) * (1 - Math.exp(-dt * 4.5));
   if (departure.elapsed < boardMs + (ROOF_DEPARTURE_MS - ROOF_BOARD_MS)) return;
+  const viewX = Math.round(state.cameraX);
+  const roofY = levelWorldOffset();
+  const launch = { viewX, roofY, x: ROOF_EXIT + 95 - viewX, y: GROUND - 205 + roofY };
   writeCampaignProgress({ ...state.campaign, officeCompleted: true });
   startCampaignStage({ checkpoint: "flight", hp: player.hp }, now);
+  Object.assign(state.expedition, { x: launch.x, y: launch.y, launch });
 }
 
 function markHintPractice(action, now) {
@@ -2045,7 +2050,7 @@ function updateContextHint(now) {
 }
 
 function activeBossHint(boss, now) {
-  if (boss.variant === "hound") return !boss.defeated && boss.lastHitAt === null ? bossHint : null;
+  if (boss.variant === "hound" && boss.exit) return null;
   const next = boss.notes.find((note) => !note.hit && !note.missed);
   if (boss.holding || (next?.hold && next.hitAt - now < 940)) return bossHoldHint;
   return boss.lastHitAt === null || boss.missStreak >= 2 ? bossHint : null;
@@ -2722,7 +2727,7 @@ function startBriefedBattle() {
 }
 
 function createBossState(now, variant = "director") {
-  const maxHp = variant === "pilot" ? 280 : variant === "hound" ? 138 : BOSS_HP;
+  const maxHp = variant === "pilot" ? 280 : variant === "hound" ? 125 : BOSS_HP;
   return {
     variant,
     score: variant === "pilot" ? PILOT_SCORE : variant === "hound" ? HOUND_SCORE : DIRECTOR_SCORE,
@@ -2886,7 +2891,7 @@ function bossHit(now = performance.now()) {
   if (!best) {
     const firstHitAt = boss.startedAt + (BOSS_INTRO_STEPS + boss.score.chart[0].step) * boss.score.stepMs;
     if (now < firstHitAt - boss.score.chart[0].window) return;
-    if (boss.variant === "hound" && houndTiming(boss, now).call) return;
+    if (boss.variant === "hound" && !houndTiming(boss, now).answering) return;
     missBossBeat(3, "НЕ В ТАКТ", now);
     return;
   }
@@ -3267,7 +3272,7 @@ function drawBoss(now) {
   const hound = boss.variant === "hound";
   now = state.knockout?.at ?? boss.pausedAt ?? now;
   if (boss.variant === "pilot") drawPilotArena(boss, now);
-  else if (hound) drawVolcanoRoom(false, smooth01((boss.exit?.elapsed ?? 0) / 0.8), now / 1000);
+  else if (hound) drawVolcanoRoom(false, smooth01((boss.exit?.elapsed ?? 0) / 0.8), now / 1000 + (boss.lavaOffset ?? 0));
   else {
     drawTowerArena(now);
     const doorAge = now - boss.startedAt;
@@ -3328,19 +3333,21 @@ function drawBoss(now) {
 
   if (hound) {
     const timing = houndTiming(boss, now);
-    volcanoText(timing.step < 0 ? "ПРИГОТОВЬСЯ" : timing.call ? "СЛУШАЙ" : "ОТВЕЧАЙ В ТАКТ", W / 2, 122, 18);
+    volcanoText(timing.step < 0 ? "ПРИГОТОВЬСЯ" : timing.call ? "СЛУШАЙ" :
+      timing.answering ? "ОТВЕЧАЙ В ТАКТ" : "ПАУЗА", W / 2, 122, 18);
   } else if (boss.hp <= boss.maxHp / 3) {
     ctx.font = "bold 14px monospace";
     ctx.fillStyle = "#ffc48e";
     ctx.fillText("ФИНАЛЬНЫЙ РАУНД", W / 2, 115);
   }
 
-  const lineX = 250;
-  const laneY = 450;
+  const houndTouch = hound && mobileLandscapeQuery?.matches;
+  const lineX = houndTouch ? 296 : 250;
+  const laneY = houndTouch ? 429 : 450;
   const missed = !boss.defeated && boss.lastMissAt !== null && boss.lastMissAt >= (boss.lastHitAt ?? -Infinity);
   const reacting = missed && now - boss.lastMissAt < 260;
   const pulse = 1 - clamp(danceBeat(boss, now).phase / 0.28, 0, 1);
-  if (!hound) drawRhythmLane(boss, now, lineX, laneY, pulse, reacting);
+  drawRhythmLane(boss, now, lineX, laneY, pulse, reacting);
   const beatsLeft = Math.ceil((boss.startedAt + BOSS_INTRO_STEPS * boss.score.stepMs - now) / boss.score.beatMs);
   if (state.running && beatsLeft > 0 && beatsLeft <= 3) {
     ctx.fillStyle = "#ffda9a";
@@ -3513,6 +3520,7 @@ function drawDanceArm(originX, originY, pixel, [elbowX, elbowY, fistX, fistY], w
 
 function bossHeroPose(boss, now) {
   const actor = bossHeroBounds(boss, now);
+  if (boss.variant === "hound" && now - boss.startedAt < 620) return { actor, pose: "idle" };
   const entranceAge = now - boss.startedAt + 120;
   if (boss.variant === "pilot" && entranceAge < PILOT_APPROACH_MS - 85) {
     return { actor, pose: Math.floor(Math.max(0, entranceAge) / 99) % 2 ? "stepA" : "stepB" };
@@ -4240,7 +4248,7 @@ function drawRoofControl(x, i, y) {
   if (progress) sceneryRect(ctx, "#a5dac0", x - 18, y - 56, Math.round(36 * progress), 7);
 }
 
-function drawHelicopter(now, anchorX = ROOF_EXIT, floor = GROUND) {
+function drawHelicopter(now, anchorX = ROOF_EXIT, floor = GROUND, aircraft = null) {
   const { elapsed: millis = 0, boardMs = ROOF_BOARD_MS } = state.roof?.departure ?? {};
   const rise = smooth01((millis - boardMs - 380) / 1720);
   const x = anchorX + Math.round(118 * rise ** 2);
@@ -4284,6 +4292,12 @@ function drawHelicopter(now, anchorX = ROOF_EXIT, floor = GROUND) {
   block("#ebe2c6", blade - 21, -105, 19, 3);
   block("#facd95", 100, -49, 5, 5);
   block("#f18c78", -158, -65, 6, 5);
+  if (aircraft || millis >= boardMs) {
+    const flight = aircraft ?? { aim: 1, integrity: player.hp };
+    drawCockpit(block);
+    drawHelicopterGuns(block, flight.aim, flight.cooldown > 0.155);
+    drawHelicopterDamage(block, flight.integrity);
+  }
 }
 
 function drawPilotArena(boss, now) {
