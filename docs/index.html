@@ -3,11 +3,11 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <title>Кибербобёр 2</title>
+    <title>Киллер-Бобёр 2</title>
     <link rel="stylesheet" href="./styles.css">
   </head>
   <body>
-    <main id="game-root" aria-label="Кибербобёр 2">
+    <main id="game-root" aria-label="Киллер-Бобёр 2">
       <canvas id="game" width="960" height="540"></canvas>
     </main>
 
@@ -15,7 +15,7 @@
       <div class="start-content">
         <h1 class="start-title" id="gameTitle">
           <canvas id="startWordmark" width="80" height="14" aria-hidden="true"></canvas>
-          <span class="screen-reader-copy">Кибербобёр 2</span>
+          <span class="screen-reader-copy">Киллер-Бобёр 2</span>
         </h1>
         <button class="start-button" id="newGameButton">Новая игра</button>
       </div>
@@ -53,7 +53,11 @@
         <b id="healthText">100</b>
       </div>
       <div class="status" id="levelLabel">Пролог</div>
-      <div class="ammo-meter">Выстрелы: <b id="ammoText">3</b></div>
+      <div class="ammo-meter" id="ammoMeter">Выстрелы: <b id="ammoText">3</b></div>
+      <div class="meter card-meter" id="roofCard" role="status" hidden>
+        <span class="card-swatch" aria-hidden="true"></span>
+        <b id="roofCardNumber"></b>
+      </div>
       <button class="icon-button" id="pauseButton" title="Пауза" aria-label="Пауза">Ⅱ</button>
       <button class="icon-button" id="controlsSettingsButton" title="Настроить управление" aria-label="Настроить управление">⚙</button>
       <button class="icon-button" id="gameFullscreenButton" title="Полноэкранный режим" aria-label="Полноэкранный режим">⛶</button>
@@ -108,7 +112,7 @@
 
     <dialog id="bossBriefing" class="boss-briefing" aria-labelledby="bossBriefingTitle">
       <h2 id="bossBriefingTitle">Босс</h2>
-      <p>Попадай в ритм, станцуй лучше, чем босс, покажи, кто здесь звезда, затанцуй его до смерти.</p>
+      <p id="bossBriefingText">Попадай в ритм, станцуй лучше, чем босс, покажи, кто здесь звезда, затанцуй его до смерти.</p>
       <button class="primary" id="bossStartButton" autofocus>Начать</button>
     </dialog>
 
@@ -131,14 +135,15 @@
     </dialog>
 
     <dialog id="victoryDialog">
-      <h2 id="victoryTitle">Выход найден</h2>
-      <p id="victoryText">Вертолёт взлетел. Башня осталась позади.</p>
+      <h2 id="victoryTitle">База найдена</h2>
+      <p id="victoryText">Бобёр добрался до базы внутри вулкана.</p>
       <div class="dialog-actions">
-        <button class="primary" id="victoryRestartButton">Повторить побег</button>
+        <button class="primary" id="victoryRestartButton">Повторить главу</button>
         <button id="victoryMenuButton">В меню</button>
       </div>
     </dialog>
 
+    <script src="./volcano.js"></script>
     <script src="./game.js"></script>
   </body>
 </html>

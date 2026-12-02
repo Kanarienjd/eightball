@@ -373,6 +373,39 @@ button:hover {
   font-weight: 800;
 }
 
+.card-meter {
+  gap: 5px;
+}
+
+.card-meter[hidden],
+.ammo-meter[hidden] {
+  display: none;
+}
+
+body:not(.is-control-editing) #mobileControls[data-expedition="flight"] :is(#touchHat, #touchSlam),
+body:not(.is-control-editing) #mobileControls:is([data-expedition="descent"], [data-expedition="base"]) .action-controls,
+body:not(.is-control-editing) #mobileControls[data-expedition="hound"] :is(.movement-controls, #touchJump, #touchCrawl, #touchShot, #touchHat, #touchSlam) {
+  display: none;
+}
+
+.card-swatch {
+  width: 15px;
+  height: 11px;
+  flex: none;
+  position: relative;
+  border: 2px solid currentColor;
+  border-radius: 2px;
+}
+
+.card-swatch::after {
+  content: "";
+  position: absolute;
+  inset: 2px auto auto 2px;
+  width: 4px;
+  height: 3px;
+  background: currentColor;
+}
+
 #pauseButton {
   margin-left: auto;
 }

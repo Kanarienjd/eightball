@@ -84,6 +84,9 @@ const ui = {
   hpBar: document.getElementById("healthBar"),
   hpText: document.getElementById("healthText"),
   ammo: document.getElementById("ammoText"),
+  ammoMeter: document.getElementById("ammoMeter"),
+  roofCard: document.getElementById("roofCard"),
+  roofCardNumber: document.getElementById("roofCardNumber"),
   pause: document.getElementById("pauseDialog"),
   bossBriefing: document.getElementById("bossBriefing"),
   musicEnabled: document.getElementById("musicEnabled"),
@@ -134,12 +137,12 @@ const lowCeilings = [
 
 const enemyPlan = [
   { centerX: 727, spawnBottom: GROUND, kind: "rookie", hp: 2, passive: true, dropsHealth: true, behavior: "guard", arenaMin: 560, arenaMax: 900 },
-  { centerX: 1057, spawnBottom: GROUND, kind: "sprinter", hp: 2, behavior: "dash", arenaMin: 0, arenaMax: 1740 },
+  { centerX: 1057, spawnBottom: GROUND, kind: "sprinter", hp: 1, behavior: "dash", arenaMin: 0, arenaMax: 1740 },
   { centerX: 1345, spawnBottom: 285, kind: "rookie", hp: 2, passive: true, dropsHealth: true, behavior: "guard", arenaMin: 1250, arenaMax: 1440 },
   { centerX: 2822, spawnBottom: 180, kind: "high", hp: 2, ranged: true, behavior: "crouchShooter", activationX: 1680, deactivationX: 2920, arenaMin: 2730, arenaMax: 2910 },
   { centerX: 2987, spawnBottom: GROUND, kind: "shield", hp: 5, armored: true, behavior: "heavy", gatekeeper: true, activationX: 2700, deactivationX: 3300, arenaMin: 2780, arenaMax: 3240 },
   { centerX: 3722, spawnBottom: 430, kind: "high", hp: 2, ranged: true, dropsHealth: true, behavior: "turret", gatekeeper: true, arenaMin: 3650, arenaMax: 3835 },
-  { centerX: 4127, spawnBottom: GROUND, kind: "sprinter", hp: 3, behavior: "dash", arenaMin: 2570, arenaMax: 4420 },
+  { centerX: 4127, spawnBottom: GROUND, kind: "sprinter", hp: 1, behavior: "dash", arenaMin: 2570, arenaMax: 4420 },
 ];
 const PROLOGUE_STAGE = { name: "Пролог", width: WORLD_W, spawnX: 120, platforms, obstacles, lowCeilings, enemyPlan };
 const TOWER_TOP = -744;
@@ -165,10 +168,29 @@ const PILOT_ARENA_X = 5000;
 const PILOT_TRIGGER_X = PILOT_ARENA_X + 140;
 const PILOT_HERO_X = 235;
 const PILOT_CENTER_X = 685;
+const PILOT_REAR_VIEW_X = PILOT_ARENA_X + 210;
+const PILOT_REAR_HERO_X = 711;
 const PILOT_APPROACH_MS = 1170;
 const ROOF_EXIT = PILOT_ARENA_X + 977;
 const ROOF_WIDTH = ROOF_EXIT + 353;
 const ROOF_HATCH = { x: 26, y: 397, w: 98, h: 73 };
+const SECRET_ROOF_HATCH = { x: 5816, y: 395, w: 86, h: 75 };
+const SECRET_DROP = { x: 3100, y: 570, w: 350 };
+const SECRET_ENTRY = { x: 29, y: 374, w: 88, h: 96 };
+const SECRET_EXIT = { x: 1480, y: 368, w: 92, h: 102 };
+const SECRET_CONSOLE = 295;
+const SECRET_PATTERN = [1, 3, 2, 0, 1];
+const SECRET_PADS = [
+  { x: 474, color: "#7bcac3", pitch: 62 },
+  { x: 642, color: "#f0bf75", pitch: 65 },
+  { x: 810, color: "#a1ace2", pitch: 69 },
+  { x: 978, color: "#e68e9e", pitch: 72 },
+].map((pad, note) => ({ ...pad, note, y: 373, w: 86, h: 14 }));
+const SECRET_STAGE = {
+  name: "Под крышей", width: 1660, spawnX: 120,
+  platforms: [{ x: 0, y: GROUND, w: 1660, h: 70 }, ...SECRET_PADS],
+  obstacles: [], lowCeilings: [], enemyPlan: [],
+};
 const DIRECTOR_GRATE = { x: 904, y: 288, w: 54, h: 92 };
 const DIRECTOR_ENTRY = { x: 82, y: 284, w: 88, h: 96 };
 const VENT_TOP = 395;
@@ -220,6 +242,11 @@ const ROOF_DOOR_WARNING = 540;
 const ROOF_BOARD_MS = 2820;
 const ROOF_DEPARTURE_MS = ROOF_BOARD_MS + 2210;
 const ROOF_SWITCH_HOLD = 1250;
+const ROOF_CARDS = [
+  { color: "#f08c83", label: "Красная карта" },
+  { color: "#ebc575", label: "Жёлтая карта" },
+  { color: "#87cfe2", label: "Синяя карта" },
+];
 
 const instructions = [
   { action: "tail", from: 0, to: 890, title: "Удар хвостом", keys: ["J"], button: "touchTail" },
@@ -231,8 +258,11 @@ const instructions = [
 ];
 const bossHint = { title: "В такт", keys: ["J"], button: "touchTail" };
 const bossHoldHint = { title: "Удерживай", keys: bossHint.keys, button: bossHint.button };
-const roofSwitchHint = { title: "Удерживай у пульта", keys: ["↓"], touchKeys: ["Ползти"] };
-const ventSwitchHint = { ...roofSwitchHint, title: "Люк на крышу" };
+const roofCardHint = { title: "Приложи карту", keys: ["↓"], touchKeys: ["Ползти"] };
+const roofSwitchHint = { ...roofCardHint, title: "Удерживай у считывателя" };
+const roofMissingCardHint = { title: "Подбери карту", keys: [] };
+const ventSwitchHint = { ...roofCardHint, title: "Люк на крышу" };
+const secretListenHint = { ...roofCardHint, title: "Послушай мелодию" };
 
 function setTouchLabel(id, title) {
   const button = document.getElementById(id);
@@ -283,6 +313,8 @@ const state = {
   stage: PROLOGUE_STAGE,
   roof: null,
   vent: null,
+  secret: null,
+  expedition: null,
   boss: null,
   runCheckpoint: { checkpoint: "start", x: 120 },
   save: readSave(),
@@ -369,6 +401,7 @@ function makeBossScore(harmony, beatMs, minWindow) {
 
 const DIRECTOR_SCORE = makeBossScore(BOSS_HARMONY, BOSS_BEAT_MS, 112);
 const PILOT_SCORE = makeBossScore(PILOT_HARMONY, 440, 128);
+const HOUND_SCORE = makeHoundScore();
 const soundtrack = {
   bus: null,
   guitar: null,
@@ -623,6 +656,11 @@ function levelMusicStage() {
 
 function advanceLevelForm() {
   const { stage, formBar } = soundtrack;
+  if (state.stage === TOWER_STAGE) {
+    soundtrack.formBar = stage === 4 ? (formBar + 1) % 8 : 0;
+    soundtrack.stage = 4;
+    return;
+  }
   const form = LEVEL_FORMS[stage];
   const wanted = levelMusicStage();
   const finishingSolo = stage === 2 && formBar >= 0 && formBar < form.lastIndexOf("solo");
@@ -655,12 +693,29 @@ function playSoloLine(line, tick, at) {
   }
 }
 
+function playTowerMusicStep(tick, at, bar) {
+  const root = SOLO_ROOTS[bar % SOLO_ROOTS.length];
+  if ([0, 3, 6, 8, 11, 14].includes(tick)) musicKick(at, tick % 8 === 0 ? 0.125 : 0.092);
+  if (tick === 4 || tick === 12 || tick === 15 && bar % 2 === 1) musicSnare(at, tick === 15 ? 0.039 : 0.087);
+  if (tick % 2 === 0 || tick === 15) musicNoise(at, 0.032, tick % 4 === 2 ? 0.055 : 0.032, soundtrack.hatFilter);
+  if (tick % 2 === 0) musicNote(root - 12 + (tick === 6 || tick === 14 ? 7 : 0), at, SCORE_STEP * 1.65, 0.09);
+  const interval = LEVEL_RIFFS[bar][tick];
+  if (interval !== null) guitarChord(root + interval, at, SCORE_STEP * (tick % 8 === 0 ? 1.65 : 0.82), tick % 8 === 0);
+  if (tick === 0) playMusicPad(root, at, SCORE_STEP * 14);
+  if (tick === 7 || tick === 15) musicNote(RIFF_ROOT + (tick === 7 ? 19 : 18), at, SCORE_STEP * 1.8, 0.045, "triangle", soundtrack.counterGuitar);
+  if (bar >= 4) playSoloLine(bar, tick, at);
+}
+
 function playLevelMusicStep(at) {
   const step = soundtrack.step;
   const tick = step % 16;
   const bar = Math.floor(step / 16);
   if (tick === 0) advanceLevelForm();
   const { stage, formBar } = soundtrack;
+  if (stage === 4) {
+    playTowerMusicStep(tick, at, formBar);
+    return;
+  }
   const form = LEVEL_FORMS[stage];
   const section = form[formBar];
   const [kick, snare, hats] = RIFF_DRUMS[section === "tease" ? "intro" : section];
@@ -783,6 +838,10 @@ function playBossBackingStep(index, at) {
   const tick = (phraseStep < 0 ? index : phraseStep) % 16;
   const [root, third] = score.harmony[phrase % score.harmony.length];
   const accent = phraseStep >= 0 && score.accents.has(phraseStep % score.steps);
+  if (state.boss.variant === "hound") {
+    playHoundBacking(score, phraseStep, tick, at, root);
+    return;
+  }
   if (state.boss.variant === "pilot") {
     playPilotBacking(tick, at, root, accent);
     return;
@@ -822,6 +881,7 @@ function playBossLead(note, audioNow) {
     voice = { output, end, opened: false };
     soundtrack.bossVoices.set(note, voice);
     if (boss.variant === "pilot") playPilotPluck(note.midi, at, duration, output);
+    else if (boss.variant === "hound") playHoundBark(note, at, Math.min(0.17, duration), output);
     else {
       tone(midiFrequency(note.midi), duration, { at, type: "triangle", volume: 0.135, attack: 0.01, output });
       tone(midiFrequency(note.midi + 12), duration * 0.86, { at, type: "sine", volume: 0.026, attack: 0.012, output });
@@ -888,17 +948,22 @@ function playPauseMusicStep(at) {
 }
 
 function updateSoundtrack(now) {
+  if (state.secret) {
+    stopSoundtrack();
+    return;
+  }
   if (state.running && state.mode === "level") {
     soundtrack.furthestX = Math.max(soundtrack.furthestX, player.x);
   }
   const paused = !state.running && (ui.pause.open || (controlsEditing && wasRunningBeforeControlEdit));
   const bossEnding = state.mode === "boss" && state.boss?.defeated && bossPresentationTime(now) < state.boss.musicEndsAt;
-  if (!soundtrack.enabled || ((!state.running || state.officeCrawl) && !paused && !bossEnding) || document.hidden || audioContext?.state !== "running") {
+  if (!soundtrack.enabled || state.boss?.exit || ((!state.running || state.officeCrawl) && !paused && !bossEnding) ||
+      document.hidden || audioContext?.state !== "running") {
     stopSoundtrack();
     return;
   }
   const audioNow = audioContext.currentTime;
-  const mode = state.mode === "boss" ? (paused ? "boss-pause" : "boss") : state.roof || state.vent ? "roof" : "level";
+  const mode = state.mode === "boss" ? (paused ? "boss-pause" : "boss") : state.roof || state.vent || state.expedition ? "roof" : "level";
   const gain = paused ? PAUSE_SCORE_GAIN : SCORE_GAIN;
   if (!soundtrack.bus || soundtrack.mode !== mode) {
     stopSoundtrack();
@@ -923,11 +988,12 @@ function updateSoundtrack(now) {
     if (mode === "boss-pause") {
       playPauseMusicStep(soundtrack.nextStepAt);
     } else {
-      if (mode === "roof") playRoofMusicStep(soundtrack.nextStepAt);
+      if (state.expedition) playExpeditionStep(soundtrack.nextStepAt);
+      else if (mode === "roof") playRoofMusicStep(soundtrack.nextStepAt);
       else playLevelMusicStep(soundtrack.nextStepAt);
       soundtrack.step += 1;
     }
-    soundtrack.nextStepAt += mode === "roof" ? CHASE_STEP : SCORE_STEP;
+    soundtrack.nextStepAt += mode === "roof" ? CHASE_STEP * (state.expedition && state.expedition.kind !== "flight" ? 2 : 1) : SCORE_STEP;
   }
 }
 
@@ -1229,7 +1295,7 @@ function clearInputState() {
   });
 }
 
-function resetWorld(useCheckpoint = true, now = performance.now()) {
+function resetWorld(useCheckpoint = true, now = performance.now(), { deferPilot = false } = {}) {
   if (ui.bossBriefing.open) ui.bossBriefing.close();
   clearInputState();
   state.hintPractice.clear();
@@ -1241,7 +1307,11 @@ function resetWorld(useCheckpoint = true, now = performance.now()) {
   const save = useCheckpoint
     ? state.runCheckpoint
     : { checkpoint: "start", x: 120 };
-  if (!(state.vent && save.checkpoint === "roof")) resetSoundtrack();
+  const keepScore = state.vent && save.checkpoint === "roof" ||
+    state.stage === PROLOGUE_STAGE && save.checkpoint === "tower" ||
+    state.roof && save.checkpoint === "flight" ||
+    state.expedition?.kind === "flight" && save.checkpoint === "descent";
+  if (!keepScore) resetSoundtrack();
   if (!useCheckpoint) {
     state.runCheckpoint = save;
     clearSave();
@@ -1250,11 +1320,12 @@ function resetWorld(useCheckpoint = true, now = performance.now()) {
   const roofSection = save.checkpoint === "pilot" ? ROOF_ENCOUNTERS.length
     : Number.isInteger(save.section) ? clamp(save.section, 0, ROOF_ENCOUNTERS.length - 1) : 0;
   state.stage = save.checkpoint === "tower" ? TOWER_STAGE : save.checkpoint === "vent" ? VENT_STAGE
+    : save.checkpoint === "secret" ? SECRET_STAGE
     : ["roof", "office", "pilot"].includes(save.checkpoint) ? ROOF_STAGE : PROLOGUE_STAGE;
   state.roof = state.stage === ROOF_STAGE
     ? {
         elapsed: 0, next: roofSection, active: null, pending: [], openedDoors: new Map(),
-        switchHeld: 0, departure: null, completed: false,
+        card: null, switchHeld: 0, departure: null, secretExit: null, overload: null,
         shutters: ROOF_ENCOUNTERS.map(({ exit }, i) => {
           const open = Number(i < roofSection);
           return { x: exit, y: CEILING, w: ROOF_SHUTTER_WIDTH, h: GROUND - CEILING, progress: open, target: open };
@@ -1262,13 +1333,16 @@ function resetWorld(useCheckpoint = true, now = performance.now()) {
       }
     : null;
   state.vent = state.stage === VENT_STAGE ? { elapsed: 0, next: 0, pending: [], doors: new Map() } : null;
+  state.secret = state.stage === SECRET_STAGE ? {
+    elapsed: 0, heard: false, demo: null, flash: null, lastPad: null, progress: 0, solved: false, mistakeUntil: 0,
+  } : null;
   player.h = state.vent ? player.crouchingH : player.standingH;
   player.x = save.checkpoint === "boss" ? save.x
-    : save.checkpoint === "pilot" ? PILOT_TRIGGER_X - player.w / 2
+    : save.checkpoint === "pilot" ? (save.approach === "behind" ? PILOT_REAR_VIEW_X + PILOT_REAR_HERO_X : PILOT_TRIGGER_X) - player.w / 2
       : state.roof && roofSection ? ROOF_ENCOUNTERS[roofSection - 1].exit + ROOF_SHUTTER_WIDTH + 56
       : state.stage.spawnX;
   player.vx = 0;
-  player.hp = state.stage === PROLOGUE_STAGE ? 100 : clamp(save.hp ?? 100, 70, 100);
+  player.hp = clamp(save.hp ?? 100, 1, 100);
   player.ammo = 3;
   player.facing = 1;
   player.slam = false;
@@ -1283,7 +1357,8 @@ function resetWorld(useCheckpoint = true, now = performance.now()) {
   placeOnPlatform(player, GROUND);
   state.respawnUntil = now + 120;
   state.save = save;
-  state.cameraX = Math.max(0, player.x - W * 0.35);
+  state.cameraX = save.approach === "behind" ? PILOT_REAR_VIEW_X
+    : clamp(player.x - W * 0.35, 0, state.stage.width - W);
   state.cameraY = 0;
   state.towerElapsed = 0;
   if (state.stage === TOWER_STAGE) {
@@ -1312,15 +1387,20 @@ function resetWorld(useCheckpoint = true, now = performance.now()) {
   state.arrival = null;
   state.officeCrawl = null;
   state.knockout = null;
-  state.mode = "level";
+  state.expedition = makeExpedition(save.checkpoint);
+  state.mode = state.expedition ? "expedition" : "level";
   state.boss = null;
+  if (state.expedition) state.enemies = [];
   syncTouchLabels(false);
+  expeditionControls(state.expedition?.kind);
   state.lastTime = now;
   updateHud();
   if (useCheckpoint && save.checkpoint === "boss") {
     startBossBattle(now);
-  } else if (useCheckpoint && save.checkpoint === "pilot") {
+  } else if (useCheckpoint && save.checkpoint === "pilot" && !deferPilot) {
     startBossBattle(now, "pilot");
+  } else if (state.expedition?.kind === "hound") {
+    showBossBriefing(now, "hound");
   }
 }
 
@@ -1328,7 +1408,17 @@ function updateHud() {
   ui.hpBar.style.width = `${player.hp}%`;
   ui.hpText.textContent = String(player.hp);
   ui.ammo.textContent = String(player.ammo);
-  ui.levelLabel.textContent = state.mode === "boss" && state.boss?.variant === "pilot" ? "Вертолётная площадка" : state.stage.name;
+  ui.ammoMeter.hidden = !!state.expedition;
+  ui.levelLabel.textContent = state.expedition ? VOLCANO_NAMES[state.expedition.kind]
+    : state.mode === "boss" && state.boss?.variant === "pilot" ? "Вертолётная площадка" : state.stage.name;
+  const number = state.roof?.card;
+  const card = ROOF_CARDS[number];
+  ui.roofCard.hidden = !card;
+  if (card) {
+    ui.roofCard.style.color = card.color;
+    ui.roofCard.setAttribute("aria-label", card.label);
+    ui.roofCardNumber.textContent = String(number + 1);
+  }
 }
 
 function pressInput(code, repeat = false) {
@@ -1341,7 +1431,11 @@ function pressInput(code, repeat = false) {
     else if (state.running && !ui.defeat.open) pauseGame();
     return;
   }
-  if (state.bossEntry || state.arrival || state.officeCrawl || state.roof?.departure) return;
+  if (state.bossEntry || state.arrival || state.officeCrawl || state.roof?.departure || state.roof?.overload) return;
+  if (state.mode === "expedition") {
+    if (fresh && !repeat) expeditionInput(state.expedition, code);
+    return;
+  }
 
   if ((code === "KeyS" || code === "ArrowDown") && state.running) {
     if (repeat) return;
@@ -1496,7 +1590,7 @@ function startSlam() {
 
 function mobileSlamAttack() {
   if (!state.running || state.mode !== "level" || state.bossEntry || state.arrival || state.vent ||
-      state.roof?.departure || player.grounded || player.slam) return;
+      state.roof?.departure || state.roof?.overload || player.grounded || player.slam) return;
   startSlam();
 }
 
@@ -1542,6 +1636,10 @@ function hatRestY() {
 
 function update(dt, now) {
   if (!state.running) return;
+  if (state.mode === "expedition") {
+    advanceExpedition(dt, now);
+    return;
+  }
   if (state.officeCrawl) {
     state.officeCrawl.elapsed += dt * 1000;
     if (state.officeCrawl.elapsed >= OFFICE_CRAWL_MS) {
@@ -1554,6 +1652,20 @@ function update(dt, now) {
     updateArrival(dt);
     return;
   }
+  if (state.roof?.secretExit) {
+    const solved = state.roof.secretExit === "bypass";
+    state.roof.secretExit = null;
+    if (solved) {
+      state.roof.overload = { elapsed: 0, burst: false };
+      player.facing = -1;
+      clearInputState();
+    } else startBossBattle(now, "pilot");
+    return;
+  }
+  if (state.roof?.overload) {
+    updatePilotOverload(dt);
+    return;
+  }
   if (state.mode === "boss") {
     updateBoss(dt, now);
     updateParticles(dt);
@@ -1564,7 +1676,7 @@ function update(dt, now) {
     return;
   }
   if (state.roof?.departure) {
-    updateRoofDeparture(dt);
+    updateRoofDeparture(dt, now);
     return;
   }
   if (state.stage === PROLOGUE_STAGE) updateGateSlide(dt, now);
@@ -1572,14 +1684,21 @@ function update(dt, now) {
     stabilizeActors();
   }
   const previousX = player.x;
+  const previousFoot = player.y + player.h;
   if (state.stage === TOWER_STAGE) updateTowerPlatforms(dt);
   updatePlayer(dt, now);
+  if (state.running && roofSecretDrop(previousFoot)) {
+    startCampaignStage({ checkpoint: "secret", hp: player.hp }, now);
+    beginArrival(SECRET_ENTRY);
+    return;
+  }
   const traveled = Math.abs(player.x - previousX);
   const walking = player.grounded && traveled > 0 && Math.abs(player.vx) > 25;
   state.walkDistance = walking ? (state.walking ? state.walkDistance : 0) + traveled : 0;
   state.walking = walking;
   if (state.roof) updateRoofEncounters(dt);
   if (state.vent) updateVentWaves(dt);
+  if (state.secret) updateSecretPuzzle(dt);
   updateEnemies(dt, now);
   updateAttacks(dt);
   updateProjectiles(dt, now);
@@ -1599,6 +1718,8 @@ function update(dt, now) {
     } else if (state.vent) {
       if (ventCleared() && player.grounded && Math.abs(centerX - VENT_PANEL) < 70 &&
           (pressed.has("ArrowDown") || pressed.has("KeyS"))) beginBossEntry(VENT_HATCH);
+    } else if (state.secret) {
+      if (player.grounded && centerX >= SECRET_EXIT.x + 12) beginBossEntry(SECRET_EXIT);
     } else if (state.stage === TOWER_STAGE) {
       if (player.grounded && player.y + player.h === TOWER_TOP && centerX >= TOWER_EXIT.x + 12) beginBossEntry(TOWER_EXIT);
     } else if (player.grounded && centerX >= BOSS_ENTRANCE.x + 12) {
@@ -1615,11 +1736,11 @@ function update(dt, now) {
   }
 }
 
-function startCampaignStage(checkpoint, now) {
+function startCampaignStage(checkpoint, now, options) {
   state.runCheckpoint = checkpoint;
   writeSave(checkpoint);
-  resetWorld(true, now);
-  state.running = true;
+  resetWorld(true, now, options);
+  state.running = !ui.bossBriefing.open;
 }
 
 function beginArrival(door) {
@@ -1642,6 +1763,63 @@ function ventCleared() {
     state.enemies.every((enemy) => !enemy.alive);
 }
 
+function roofSecretDrop(previousFoot) {
+  if (!state.roof || state.roof.shutters[1].progress !== 1 || player.vy <= 0 ||
+      previousFoot >= SECRET_DROP.y || player.y + player.h < SECRET_DROP.y) return false;
+  const x = player.x + player.w / 2;
+  return x >= SECRET_DROP.x && x < SECRET_DROP.x + SECRET_DROP.w;
+}
+
+function soundSecretPad(note) {
+  const hz = midiFrequency(SECRET_PADS[note].pitch);
+  tone(hz, 0.26, { volume: 0.13, type: "triangle", attack: 0.009 });
+  tone(hz * 2, 0.11, { volume: 0.038, type: "sine" });
+}
+
+function updateSecretPuzzle(dt) {
+  const secret = state.secret;
+  secret.elapsed += dt * 1000;
+  const x = player.x + player.w / 2;
+  const replay = player.grounded && Math.abs(x - SECRET_CONSOLE) < 70 &&
+    (pressed.has("ArrowDown") || pressed.has("KeyS"));
+  if (!secret.solved && !secret.demo && ((!secret.heard && x >= SECRET_CONSOLE - 58) || replay)) {
+    secret.demo = { index: 0, next: secret.elapsed + 210 };
+    secret.progress = 0;
+  }
+  const pad = player.grounded ? supportPlatform(player)?.note ?? null : null;
+  const landed = pad !== null && pad !== secret.lastPad;
+  secret.lastPad = pad;
+  if (secret.demo) {
+    if (secret.elapsed >= secret.demo.next) {
+      const step = secret.demo.index++;
+      if (step === SECRET_PATTERN.length) {
+        secret.demo = null;
+        secret.heard = true;
+      } else {
+        const note = SECRET_PATTERN[step];
+        soundSecretPad(note);
+        secret.flash = { note, until: secret.elapsed + 330 };
+        secret.demo.next += 478;
+      }
+    }
+    return;
+  }
+  if (!landed || secret.solved || !secret.heard) return;
+  soundSecretPad(pad);
+  secret.flash = { note: pad, until: secret.elapsed + 300 };
+  if (pad !== SECRET_PATTERN[secret.progress]) {
+    secret.progress = 0;
+    secret.mistakeUntil = secret.elapsed + 570;
+    playSound("bossMiss");
+    return;
+  }
+  secret.progress++;
+  if (secret.progress === SECRET_PATTERN.length) {
+    secret.solved = true;
+    playSound("checkpoint");
+  }
+}
+
 function updateVentWaves(dt) {
   const vent = state.vent;
   vent.elapsed += dt * 1000;
@@ -1659,7 +1837,7 @@ function updateVentWaves(dt) {
       return true;
     }
     const enemy = createEnemy({ centerX: entry.x, spawnBottom: GROUND, kind: "sprinter", behavior: "dash",
-      facing: Math.sign(x - entry.x), hp: 2, crawling: true, arenaMin: 0, arenaMax: VENT_WIDTH });
+      facing: Math.sign(x - entry.x), hp: 1, crawling: true, arenaMin: 0, arenaMax: VENT_WIDTH });
     state.enemies.push(enemy);
     vent.doors.set(entry.x, vent.elapsed);
     return false;
@@ -1697,6 +1875,25 @@ function roofRoomCleared(index) {
     !state.enemies.some((enemy) => enemy.alive && enemy.roofRoom === index);
 }
 
+function roofReaderX(encounter) {
+  return encounter.control ?? encounter.exit - 57;
+}
+
+function dropRoofKeycard(enemy) {
+  const roof = state.roof;
+  const room = enemy.roofRoom;
+  if (!roof || roof.active !== room || !ROOF_CARDS[room]) return;
+  if (room === 0 ? !roofRoomCleared(0) : enemy.behavior !== "heavy") return;
+  const deck = supportedPlatformAt(enemy.x, enemy.w, enemy.spawnBottom) ??
+    (room === 1 ? ROOF_JUMP_DECKS[1] : ROOF_STAGE.platforms[room === 0 ? 0 : ROOF_STAGE.platforms.length - 1]);
+  const w = 29;
+  const h = 19;
+  const x = clamp(enemy.x + enemy.w / 2 - w / 2 + (room === 0 ? 0 : 20), deck.x + 7, deck.x + deck.w - w - 7);
+  state.pickups.push({ kind: "keycard", room, x, y: deck.y - h, w, h,
+    vy: -145, age: 0, persistent: true, collected: false });
+  playSound("checkpoint");
+}
+
 function updateRoofEncounters(dt) {
   const roof = state.roof;
   roof.elapsed += dt * 1000;
@@ -1707,7 +1904,7 @@ function updateRoofEncounters(dt) {
   if (roof.active === null && player.x >= ROOF_ENCOUNTERS[roof.next]?.enter) {
     roof.active = roof.next++;
     const previous = roof.shutters[roof.active - 1];
-    if (previous) previous.target = 0;
+    if (previous && roof.active !== 2) previous.target = 0;
     state.enemies = state.enemies.filter((enemy) => enemy.roofRoom >= roof.active);
     state.enemyAreas = [];
     state.hintPractice.delete("slam");
@@ -1731,9 +1928,10 @@ function updateRoofEncounters(dt) {
     }
     const enemy = createEnemy({ centerX: entry.x, spawnBottom: GROUND,
       roofRoom: roof.active,
-      kind: entry.heavy ? "shield" : "sprinter", hp: entry.heavy ? 5 : 2,
+      kind: entry.heavy ? "shield" : "sprinter", hp: entry.heavy ? 5 : 1,
       armored: entry.heavy, behavior: entry.heavy ? "heavy" : "dash", dropsHealth: entry.heavy,
-      arenaMin: previous ? previous.x + previous.w : 0, arenaMax: encounter.exit });
+      arenaMin: roof.active === 2 ? ROOF_STAGE.platforms.at(-1).x : previous ? previous.x + previous.w : 0,
+      arenaMax: encounter.exit });
     enemy.facing = Math.sign(heroX - entry.x);
     enemy.dashDirection = enemy.facing;
     state.enemies.push(enemy);
@@ -1742,38 +1940,38 @@ function updateRoofEncounters(dt) {
     spawnDust(entry.x, GROUND - 5, 6, 0.75);
     return false;
   });
-  if (roofRoomCleared(roof.active)) {
+  if (roofRoomCleared(roof.active) && roof.card === roof.active) {
+    const floor = encounter.control ? ROOF_CONTROL_Y : GROUND;
+    const atReader = player.grounded && player.y + player.h === floor && Math.abs(heroX - roofReaderX(encounter)) <= 57;
     if (encounter.control) {
-      const holding = downHeld() && player.grounded && player.y + player.h === ROOF_CONTROL_Y &&
-        Math.abs(heroX - encounter.control) <= 57;
+      const holding = downHeld() && atReader;
       roof.switchHeld = holding ? Math.min(ROOF_SWITCH_HOLD, roof.switchHeld + dt * 1000) : 0;
       if (roof.switchHeld < ROOF_SWITCH_HOLD) return;
-    }
+    } else if (!atReader || !(pressed.has("ArrowDown") || pressed.has("KeyS"))) return;
     roof.shutters[roof.active].target = 1;
     if (previous) previous.target = 1;
+    roof.card = null;
     roof.active = null;
     if (roof.next < ROOF_ENCOUNTERS.length) {
       state.runCheckpoint = { checkpoint: "roof", section: roof.next, hp: player.hp };
       writeSave(state.runCheckpoint);
     }
     playSound("gate");
+    updateHud();
   }
 }
 
-function updateRoofDeparture(dt) {
+function updateRoofDeparture(dt, now) {
   const departure = state.roof.departure;
   departure.elapsed += dt * 1000;
-  const board = travel01((departure.elapsed - 90) / (ROOF_BOARD_MS - 90));
+  const boardMs = departure.boardMs;
+  const board = travel01((departure.elapsed - 90) / (boardMs - 90));
   player.x = departure.fromX + (ROOF_EXIT - player.w / 2 - departure.fromX) * board;
   const target = clamp(player.x - W * 0.41, PILOT_ARENA_X, ROOF_WIDTH - W);
   state.cameraX += (target - state.cameraX) * (1 - Math.exp(-dt * 4.5));
-  if (departure.elapsed < ROOF_DEPARTURE_MS) return;
-  state.roof.completed = true;
-  state.running = false;
-  clearInputState();
+  if (departure.elapsed < boardMs + (ROOF_DEPARTURE_MS - ROOF_BOARD_MS)) return;
   writeCampaignProgress({ ...state.campaign, officeCompleted: true });
-  playSound("checkpoint");
-  ui.victory.showModal();
+  startCampaignStage({ checkpoint: "flight", hp: player.hp }, now);
 }
 
 function markHintPractice(action, now) {
@@ -1781,6 +1979,10 @@ function markHintPractice(action, now) {
 }
 
 function activeLevelHint(now) {
+  if (state.secret) {
+    return !state.secret.solved && !state.secret.demo && Math.abs(player.x + player.w / 2 - SECRET_CONSOLE) < 105
+      ? secretListenHint : null;
+  }
   if (state.vent) {
     if (ventCleared() && Math.abs(player.x + player.w / 2 - VENT_PANEL) < 220) return ventSwitchHint;
     if (player.x < 520 && !state.hintPractice.has("tail")) return instructions.find(({ action }) => action === "tail");
@@ -1788,8 +1990,12 @@ function activeLevelHint(now) {
   }
   if (state.roof) {
     const active = state.roof.active;
-    const control = ROOF_ENCOUNTERS[active]?.control;
-    if (control && roofRoomCleared(active) && Math.abs(player.x + player.w / 2 - control) < 215) return roofSwitchHint;
+    const encounter = ROOF_ENCOUNTERS[active];
+    if (encounter && roofRoomCleared(active) &&
+        Math.abs(player.x + player.w / 2 - roofReaderX(encounter)) < 185) {
+      if (state.roof.card !== active) return roofMissingCardHint;
+      return encounter.control ? roofSwitchHint : roofCardHint;
+    }
     const heavy = state.enemies.find((enemy) => enemy.alive && enemy.behavior === "heavy" && enemy.roofRoom === active &&
       Math.abs(enemy.x - player.x) < 305);
     const usedAt = state.hintPractice.get("slam");
@@ -1815,13 +2021,14 @@ function activeLevelHint(now) {
 }
 
 function updateContextHint(now) {
-  if (!state.running || state.bossEntry || state.arrival || state.officeCrawl || state.roof?.departure) {
+  if (!state.running || state.bossEntry || state.arrival || state.officeCrawl || state.roof?.departure || state.roof?.overload) {
     ui.hint.hidden = true;
     state.hintShown = null;
     return;
   }
   const boss = state.mode === "boss" ? state.boss : null;
-  const hint = boss ? activeBossHint(boss, now) : activeLevelHint(now);
+  const expedition = state.mode === "expedition" ? state.expedition : null;
+  const hint = boss ? activeBossHint(boss, now) : expedition ? expeditionHint(expedition) : activeLevelHint(now);
   if (boss) setTouchLabel(bossHint.button, hint === bossHoldHint ? bossHoldHint.title : bossHint.title);
   if (hint !== state.hintShown) {
     state.hintShown = hint;
@@ -1832,10 +2039,13 @@ function updateContextHint(now) {
     return;
   }
   const keycaps = mobileLandscapeQuery?.matches && hint.touchKeys ? hint.touchKeys : hint.keys;
-  showContextHint(now - state.hintSince, hint.title, keycaps, boss ? bossHeroPose(boss, now).actor : player);
+  const actor = expedition ? { x: expedition.x - 42, y: expedition.y - 36, w: 84, h: 72 }
+    : boss ? bossHeroPose(boss, now).actor : player;
+  showContextHint(now - state.hintSince, hint.title, keycaps, actor);
 }
 
 function activeBossHint(boss, now) {
+  if (boss.variant === "hound") return !boss.defeated && boss.lastHitAt === null ? bossHint : null;
   const next = boss.notes.find((note) => !note.hit && !note.missed);
   if (boss.holding || (next?.hold && next.hitAt - now < 940)) return bossHoldHint;
   return boss.lastHitAt === null || boss.missStreak >= 2 ? bossHint : null;
@@ -2323,9 +2533,12 @@ function updatePickups(dt) {
     }
     pickup.age += dt * 1000;
     const ammo = pickup.kind === "ammo";
-    if (!pickup.collected && (ammo ? player.ammo < 3 : player.hp < 100) && rectsOverlap(player, pickup)) {
+    const keycard = pickup.kind === "keycard";
+    const canCollect = keycard ? state.roof?.active === pickup.room : ammo ? player.ammo < 3 : player.hp < 100;
+    if (!pickup.collected && canCollect && rectsOverlap(player, pickup)) {
       pickup.collected = true;
-      if (ammo) player.ammo = 3;
+      if (keycard) state.roof.card = pickup.room;
+      else if (ammo) player.ammo = 3;
       else player.hp = Math.min(100, player.hp + 25);
       playSound("pickup");
       updateHud();
@@ -2392,6 +2605,7 @@ function damageEnemy(enemy, amount, attackKind, direction, now) {
     playSound("enemyDown");
     if (enemy.gatekeeper) tryOpenDoor();
     spawnDust(enemy.x + enemy.w / 2, enemy.y + enemy.h / 2, 12, 1.4);
+    dropRoofKeycard(enemy);
     if (enemy.dropsHealth) {
       state.pickups.push({
         kind: "health",
@@ -2468,8 +2682,13 @@ function updateBossEntry(dt, now) {
   } else if (state.vent) {
     startCampaignStage({ checkpoint: "roof", hp: player.hp }, now);
     beginArrival(ROOF_HATCH);
+  } else if (state.secret) {
+    const solved = state.secret.solved;
+    startCampaignStage({ checkpoint: "pilot", approach: "behind", hp: player.hp }, now, { deferPilot: true });
+    state.roof.secretExit = solved ? "bypass" : "fight";
+    beginArrival(SECRET_ROOF_HATCH);
   } else {
-    state.runCheckpoint = { checkpoint: "boss", x: BOSS_ENTRANCE.x - 50 };
+    state.runCheckpoint = { checkpoint: "boss", x: BOSS_ENTRANCE.x - 50, hp: player.hp };
     writeSave(state.runCheckpoint);
     showBossBriefing(now);
   }
@@ -2479,11 +2698,14 @@ function showBossBriefing(now, variant) {
   startBossBattle(now, variant);
   state.running = false;
   document.getElementById("bossBriefingTitle").textContent = bossName(state.boss);
+  document.getElementById("bossBriefingText").textContent = variant === "hound"
+    ? "Послушай, как лают головы. Когда кольца сойдутся, повтори фразу в такт."
+    : "Попадай в ритм, станцуй лучше, чем босс, покажи, кто здесь звезда, затанцуй его до смерти.";
   ui.bossBriefing.showModal();
 }
 
 function bossName(boss) {
-  return boss.variant === "pilot" ? "Техно-ниндзя" : "Босс";
+  return boss.variant === "pilot" ? "Техно-ниндзя" : boss.variant === "hound" ? VOLCANO_NAMES.hound : "Босс";
 }
 
 function startBriefedBattle() {
@@ -2500,11 +2722,11 @@ function startBriefedBattle() {
 }
 
 function createBossState(now, variant = "director") {
-  const maxHp = variant === "pilot" ? 280 : BOSS_HP;
+  const maxHp = variant === "pilot" ? 280 : variant === "hound" ? 138 : BOSS_HP;
   return {
     variant,
-    score: variant === "pilot" ? PILOT_SCORE : DIRECTOR_SCORE,
-    tapSustain: variant === "pilot" ? 0.36 : 0.34,
+    score: variant === "pilot" ? PILOT_SCORE : variant === "hound" ? HOUND_SCORE : DIRECTOR_SCORE,
+    tapSustain: variant === "pilot" ? 0.36 : variant === "hound" ? 0.17 : 0.34,
     hp: maxHp,
     maxHp,
     startedAt: now,
@@ -2532,6 +2754,7 @@ function startBossBattle(now = performance.now(), variant = "director") {
   syncTouchLabels(true);
   state.boss = createBossState(now + (pilot ? 120 : 0), variant);
   if (pilot) {
+    state.boss.behind = state.runCheckpoint.approach === "behind";
     state.boss.viewFromX = state.cameraX;
     state.boss.heroFromX = player.x + player.w / 2;
   }
@@ -2544,14 +2767,13 @@ function startBossBattle(now = performance.now(), variant = "director") {
   state.pickups = [];
   state.particles = [];
   state.hat = null;
-  state.cameraX = pilot ? PILOT_ARENA_X : 0;
+  state.cameraX = pilot ? pilotViewX(state.boss) : 0;
   clearInputState();
-  player.facing = 1;
+  player.facing = pilot && state.boss.behind ? -1 : 1;
   player.vx = 0;
   player.vy = 0;
   player.slam = false;
   setCrouching(false);
-  player.hp = Math.max(player.hp, 70);
   state.message = "";
   state.messageUntil = 0;
   state.running = true;
@@ -2601,6 +2823,13 @@ function queueBossNotes(boss, now) {
 
 function updateBoss(dt, now) {
   const boss = state.boss;
+  if (boss?.exit) {
+    boss.exit.elapsed += dt;
+    const moving = travel01((boss.exit.elapsed - 0.35) / 3.2);
+    boss.exit.x = BOSS_HERO_X + (W - 95 - BOSS_HERO_X) * moving;
+    if (boss.exit.elapsed >= 3.8) startCampaignStage({ checkpoint: "base", hp: player.hp }, performance.now());
+    return;
+  }
   if (!boss || boss.defeated) return;
   if (boss.variant === "pilot" && !boss.bladeDrawn && now - boss.startedAt >= 510) {
     boss.bladeDrawn = true;
@@ -2655,8 +2884,9 @@ function bossHit(now = performance.now()) {
     }
   }
   if (!best) {
-    const firstHitAt = boss.startedAt + BOSS_INTRO_STEPS * boss.score.stepMs;
+    const firstHitAt = boss.startedAt + (BOSS_INTRO_STEPS + boss.score.chart[0].step) * boss.score.stepMs;
     if (now < firstHitAt - boss.score.chart[0].window) return;
+    if (boss.variant === "hound" && houndTiming(boss, now).call) return;
     missBossBeat(3, "НЕ В ТАКТ", now);
     return;
   }
@@ -2705,7 +2935,11 @@ function finishBossNote(note, now) {
   boss.hitFlashUntil = now + 120;
   boss.lastGrade = note.perfect ? "ТОЧНО" : "В ТАКТ";
   boss.gradeUntil = now + 520;
-  spawnDirectorHit(damage);
+  if (boss.variant === "hound") {
+    boss.hitHead = note.head;
+    const head = HOUND_HEADS[note.head];
+    spawnDust(head.x - 35, head.y + 16, damage + 4, 1.4);
+  } else spawnDirectorHit(damage);
   updateSoundtrack(performance.now());
   if (boss.hp <= 0) {
     const soundEnd = note.hold ? note.endAt + 42 : note.hitAt + boss.tapSustain * 1000;
@@ -2737,7 +2971,11 @@ function missBossBeat(amount, grade, now) {
 
 function winBoss(now, leadAt = now) {
   const boss = state.boss;
+  if (!boss || boss.defeated) return;
   boss.defeated = true;
+  boss.healed = Math.min(100 - player.hp, boss.combo);
+  player.hp += boss.healed;
+  updateHud();
   boss.musicEndsAt = leadAt + 280;
   boss.lastGrade = "БОСС ПОВЕРЖЁН";
   boss.gradeUntil = now + 2400;
@@ -2782,6 +3020,11 @@ function advanceKnockout(dt) {
     fall.shown = true;
     if (fall.loser !== "boss") ui.defeat.showModal();
     else if (state.boss.variant === "pilot") startRoofDeparture();
+    else if (state.boss.variant === "hound") {
+      state.knockout = null;
+      state.boss.exit = { x: BOSS_HERO_X, elapsed: 0 };
+      state.running = true;
+    }
     else {
       state.officeCrawl = { elapsed: 0 };
       state.running = true;
@@ -2790,19 +3033,45 @@ function advanceKnockout(dt) {
 }
 
 function startRoofDeparture() {
+  const bypass = !!state.roof.overload;
+  const behind = bypass || !!state.boss?.behind;
+  const viewX = state.boss ? pilotViewX(state.boss) : state.cameraX;
+  const center = state.boss ? pilotHeroWorldX(state.boss) : player.x + player.w / 2;
   state.mode = "level";
   state.boss = null;
   state.knockout = null;
   state.particles = [];
   state.roof.elapsed = Math.max(state.roof.elapsed, 440);
-  state.cameraX = PILOT_ARENA_X;
-  player.x = PILOT_ARENA_X + PILOT_HERO_X - player.w / 2;
+  state.cameraX = viewX;
+  player.x = center - player.w / 2;
   player.facing = 1;
   placeOnPlatform(player, GROUND);
-  state.roof.departure = { elapsed: 0, fromX: player.x, hatOn: true };
+  state.roof.overload = null;
+  const boardMs = behind ? 980 : ROOF_BOARD_MS;
+  state.roof.departure = { elapsed: 0, fromX: player.x, hatOn: true, bypass, behind, boardMs };
   syncTouchLabels(false);
   updateHud();
   state.running = true;
+}
+
+function updatePilotOverload(dt) {
+  const overload = state.roof.overload;
+  overload.elapsed += dt * 1000;
+  const x = PILOT_ARENA_X + PILOT_CENTER_X;
+  if (!overload.burst && overload.elapsed >= 1190) {
+    overload.burst = true;
+    playSound("gate");
+    playSound("bossFall");
+    for (let i = 0; i < (reducedMotionQuery?.matches ? 9 : 26); i++) {
+      state.particles.push({
+        x: x + random(-16, 16), y: GROUND - PILOT.h + 15,
+        vx: random(-220, 220), vy: random(-270, -40), life: 760, maxLife: 760,
+        size: [3, 5, 7][i % 3], color: ["#ffe0a6", "#9ae4ed", "#718199", "#343849"][i % 4],
+      });
+    }
+  }
+  updateParticles(dt);
+  if (overload.elapsed >= 2280) startRoofDeparture();
 }
 
 function spawnDust(x, y, count, power) {
@@ -2879,6 +3148,10 @@ function draw(now) {
 function levelWorldOffset() {
   if (state.vent) return mobileLandscapeQuery?.matches ? -152 : -122;
   if (state.roof?.departure) return DIRECTOR_FLOOR - GROUND;
+  if (state.roof?.overload) {
+    const from = mobileLandscapeQuery?.matches ? MOBILE_WORLD_Y : 0;
+    return Math.round(from + (DIRECTOR_FLOOR - GROUND - from) * smooth01(state.roof.overload.elapsed / 700));
+  }
   return mobileLandscapeQuery?.matches ? MOBILE_WORLD_Y : 0;
 }
 
@@ -2888,6 +3161,10 @@ function drawScene(now) {
   const onTitle = !ui.start.classList.contains("is-hidden");
   if (!onTitle && state.mode === "boss") {
     drawBoss(now);
+    return;
+  }
+  if (!onTitle && state.mode === "expedition") {
+    drawExpedition();
     return;
   }
   const worldY = levelWorldOffset();
@@ -2907,6 +3184,7 @@ function drawScene(now) {
   const cameraY = onTitle ? 0 : Math.round(state.cameraY);
   ctx.translate(-viewX, -cameraY);
   if (!onTitle && state.roof) drawRoof(viewX, W / zoom, now);
+  else if (!onTitle && state.secret) drawSecretRoute(viewX, W / zoom);
   else if (!onTitle && state.vent) drawVent(viewX, W / zoom);
   else if (!onTitle && state.stage === TOWER_STAGE) drawStairwell(cameraY, now);
   else {
@@ -2979,15 +3257,17 @@ function drawArrivalPlayer() {
   const { elapsed, door } = state.arrival;
   ctx.save();
   ctx.globalAlpha = smooth01((elapsed - 78) / 218);
-  if (door === ROOF_HATCH) ctx.translate(0, Math.round(27 * (1 - smooth01(elapsed / 390))));
+  if (door === ROOF_HATCH || door === SECRET_ROOF_HATCH) ctx.translate(0, Math.round(27 * (1 - smooth01(elapsed / 390))));
   drawBeaver(player, Math.floor(elapsed / 82) % 2 ? "stepA" : "stepB", true);
   ctx.restore();
 }
 
 function drawBoss(now) {
   const boss = state.boss || createBossState(now);
+  const hound = boss.variant === "hound";
   now = state.knockout?.at ?? boss.pausedAt ?? now;
   if (boss.variant === "pilot") drawPilotArena(boss, now);
+  else if (hound) drawVolcanoRoom(false, smooth01((boss.exit?.elapsed ?? 0) / 0.8), now / 1000);
   else {
     drawTowerArena(now);
     const doorAge = now - boss.startedAt;
@@ -2996,13 +3276,24 @@ function drawBoss(now) {
     drawDirectorGrate(state.officeCrawl?.elapsed ?? 0);
   }
 
-  if (state.knockout?.loser === "boss" && state.knockout.landed) drawDirectorImpact(state.knockout);
+  if (!hound && state.knockout?.loser === "boss" && state.knockout.landed) drawDirectorImpact(state.knockout);
   if (boss.variant === "pilot") drawPilot(boss, now);
+  else if (hound) drawHound(boss, now);
   else drawDirector(boss, now);
   drawParticles();
 
   if (state.officeCrawl) {
     drawOfficeCrawlHero();
+    return;
+  }
+  if (boss.exit) {
+    const { w, h } = BEAVER_STANDING;
+    ctx.save();
+    ctx.globalAlpha = 1 - smooth01((boss.exit.elapsed - 3.4) / 0.4);
+    drawBeaver({ x: boss.exit.x - w / 2, y: DIRECTOR_FLOOR - h, w, h, facing: 1 },
+      boss.exit.elapsed < 0.35 ? "idle" : Math.floor(boss.exit.x / 34) % 2 ? "stepA" : "stepB", true);
+    ctx.restore();
+    drawSceneFade(smooth01((boss.exit.elapsed - 3.48) / 0.32));
     return;
   }
   drawPlayerAvatar(boss, now);
@@ -3025,12 +3316,20 @@ function drawBoss(now) {
       ctx.font = "bold 28px monospace";
       ctx.fillStyle = "#ffda9a";
       ctx.fillText("БОСС ПОВЕРЖЁН", W / 2, 143);
+      if (boss.healed > 0) {
+        ctx.fillStyle = "#a9e3b3";
+        ctx.font = "bold 18px monospace";
+        ctx.fillText(`+${boss.healed} HP`, W / 2, 171);
+      }
     }
     ctx.restore();
     return;
   }
 
-  if (boss.hp <= boss.maxHp / 3) {
+  if (hound) {
+    const timing = houndTiming(boss, now);
+    volcanoText(timing.step < 0 ? "ПРИГОТОВЬСЯ" : timing.call ? "СЛУШАЙ" : "ОТВЕЧАЙ В ТАКТ", W / 2, 122, 18);
+  } else if (boss.hp <= boss.maxHp / 3) {
     ctx.font = "bold 14px monospace";
     ctx.fillStyle = "#ffc48e";
     ctx.fillText("ФИНАЛЬНЫЙ РАУНД", W / 2, 115);
@@ -3041,7 +3340,7 @@ function drawBoss(now) {
   const missed = !boss.defeated && boss.lastMissAt !== null && boss.lastMissAt >= (boss.lastHitAt ?? -Infinity);
   const reacting = missed && now - boss.lastMissAt < 260;
   const pulse = 1 - clamp(danceBeat(boss, now).phase / 0.28, 0, 1);
-  drawRhythmLane(boss, now, lineX, laneY, pulse, reacting);
+  if (!hound) drawRhythmLane(boss, now, lineX, laneY, pulse, reacting);
   const beatsLeft = Math.ceil((boss.startedAt + BOSS_INTRO_STEPS * boss.score.stepMs - now) / boss.score.beatMs);
   if (state.running && beatsLeft > 0 && beatsLeft <= 3) {
     ctx.fillStyle = "#ffda9a";
@@ -3052,7 +3351,7 @@ function drawBoss(now) {
   if (boss.gradeUntil > now) {
     ctx.fillStyle = missed ? "#ff7865" : "#f0d06c";
     ctx.font = "bold 30px monospace";
-    ctx.fillText(boss.lastGrade, W / 2, 140);
+    ctx.fillText(boss.lastGrade, hound ? 200 : W / 2, hound ? 224 : 140);
   }
   ctx.fillStyle = "#f4ecd5";
   ctx.font = "bold 16px monospace";
@@ -3136,28 +3435,38 @@ function drawRhythmLane(boss, now, lineX, laneY, pulse, reacting) {
 }
 
 function pilotStageView(boss, now) {
-  const end = PILOT_ARENA_X;
+  const end = pilotViewX(boss);
   const elapsed = now - (boss.startedAt - 120);
   const progress = smooth01(elapsed / PILOT_APPROACH_MS);
   const walk = travel01(elapsed / (PILOT_APPROACH_MS - 85));
   const viewFrom = boss.viewFromX ?? end;
-  const heroFrom = boss.heroFromX ?? end + PILOT_HERO_X;
+  const heroEnd = pilotHeroWorldX(boss);
+  const heroFrom = boss.heroFromX ?? heroEnd;
   const x = viewFrom + (end - viewFrom) * progress;
   const startFloor = GROUND + (mobileLandscapeQuery?.matches ? MOBILE_WORLD_Y : 0);
   return {
     x, floor: Math.round(startFloor + (DIRECTOR_FLOOR - startFloor) * progress),
-    heroX: heroFrom + (end + PILOT_HERO_X - heroFrom) * walk - x,
+    heroX: heroFrom + (heroEnd - heroFrom) * walk - x,
   };
 }
 
+function pilotViewX(boss) {
+  return boss.behind ? PILOT_REAR_VIEW_X : PILOT_ARENA_X;
+}
+
+function pilotHeroWorldX(boss) {
+  return pilotViewX(boss) + (boss.behind ? PILOT_REAR_HERO_X : PILOT_HERO_X);
+}
+
 function fightingBossX() {
-  return state.boss?.variant === "pilot" ? PILOT_CENTER_X : DIRECTOR_X;
+  if (state.boss?.variant === "hound") return 592;
+  return state.boss?.variant === "pilot" ? PILOT_ARENA_X + PILOT_CENTER_X - pilotViewX(state.boss) : DIRECTOR_X;
 }
 
 function bossHeroBounds(boss, now) {
   const { w, h } = BEAVER_STANDING;
   const view = boss?.variant === "pilot" ? pilotStageView(boss, now) : { heroX: BOSS_HERO_X, floor: DIRECTOR_FLOOR };
-  return { x: Math.round(view.heroX - w / 2), y: view.floor - h, w, h, facing: 1 };
+  return { x: Math.round(view.heroX - w / 2), y: view.floor - h, w, h, facing: boss?.behind ? -1 : 1 };
 }
 
 function danceBeat(boss, now) {
@@ -3214,7 +3523,7 @@ function bossHeroPose(boss, now) {
   const motion = reducedMotionQuery?.matches ? 0.3 : 1;
   if (missAge < hitAge && missAge < 350) {
     const impact = 1 - missAge / 350;
-    actor.x -= Math.round(32 * impact * motion / 4) * 4;
+    actor.x -= actor.facing * Math.round(32 * impact * motion / 4) * 4;
     const h = BEAVER_CROUCHING.h;
     actor.y = actor.y + actor.h - h - Math.round(Math.sin(impact * Math.PI) * 8 * motion);
     actor.h = h;
@@ -3254,7 +3563,7 @@ function drawPlayerAvatar(boss, now) {
   const floor = boss.variant === "pilot" ? pilotStageView(boss, now).floor : DIRECTOR_FLOOR;
   sceneryRect(ctx, "#272a38", actor.x + 6, floor - 1, actor.w - 12, 4);
   if (tail !== null && tail !== undefined) {
-    drawBeaverTailAttack(actor, { direction: 1, age: tail, duration: TAIL_ATTACK_DURATION }, true, false);
+    drawBeaverTailAttack(actor, { direction: actor.facing, age: tail, duration: TAIL_ATTACK_DURATION }, true, false);
   } else drawBeaver(actor, pose, true, hurt ? BEAVER_PALETTE.o : undefined);
 }
 
@@ -3459,16 +3768,18 @@ function drawStartWordmark() {
   const glyphs = {
     "К": ["##..##", "##.##.", "####..", "###...", "####..", "##.##.", "##..##"],
     "И": ["##..##", "##..##", "##.###", "######", "###.##", "##..##", "##..##"],
+    "Л": ["..####", ".##.##", ".##.##", ".##.##", ".##.##", "##..##", "##..##"],
     "Б": ["######", "##....", "##....", "#####.", "##..##", "##..##", "#####."],
     "Е": ["######", "##....", "##....", "#####.", "##....", "##....", "######"],
     "Р": ["#####.", "##..##", "##..##", "#####.", "##....", "##....", "##...."],
     "О": [".####.", "##..##", "##..##", "##..##", "##..##", "##..##", ".####."],
     "2": [".####.", "##..##", "....##", "..###.", ".##...", "##....", "######"],
+    "-": ["....", "....", "....", "####", "....", "....", "...."],
     " ": ["...", "...", "...", "...", "...", "...", "..."],
   };
   const pixels = [];
   let x = 2;
-  for (const letter of "КИБЕРБОБЁР 2") {
+  for (const letter of "КИЛЛЕР-БОБЁР 2") {
     const rows = glyphs[letter === "Ё" ? "Е" : letter];
     const ink = letter === "2" ? "#ffc982" : "#f9e3b4";
     if (letter === "Ё") pixels.push([x + 1, 1, ink, true], [x + 4, 1, ink, true]);
@@ -3655,6 +3966,69 @@ function drawVent(viewX, viewWidth) {
   sceneryRect(ctx, ventCleared() ? "#a6d8b8" : "#b8726a", VENT_PANEL - 8, VENT_TOP + 20, 16, 8);
 }
 
+function drawSecretRoute(viewX, viewWidth) {
+  const { elapsed, flash, progress, mistakeUntil, solved } = state.secret;
+  const right = viewX + viewWidth;
+  const band = (ink, y, h) => sceneryRect(ctx, ink, viewX, y, viewWidth + 2, h);
+  band("#17212f", 0, 133);
+  band("#232d3b", 133, 188);
+  band("#2a3542", 321, 128);
+  band("#394351", 449, 21);
+  band("#596273", 129, 4);
+  band("#172432", 174, 13);
+  band("#354351", 174, 3);
+  band("#4a4b56", 329, 2);
+  band("#252d3b", GROUND, H + Math.abs(MOBILE_WORLD_Y) - GROUND + 2);
+  band("#b09b83", GROUND, 4);
+  band("#3e4857", GROUND + 6, 12);
+  band("#19232e", GROUND + 42, 4);
+  for (let x = Math.floor(viewX / 214) * 214; x < right; x += 214) {
+    sceneryRect(ctx, "#1c2633", x + 24, 132, 15, 317);
+    sceneryRect(ctx, "#4c5664", x + 26, 132, 3, 317);
+    sceneryRect(ctx, "#354352", x + 52, 200, 125, 109);
+    sceneryRect(ctx, "#222f3e", x + 57, 204, 115, 101);
+    sceneryRect(ctx, "#6f6470", x + 65, 212, 99, 2);
+    sceneryRect(ctx, "#1c2633", x + 92, 453, 12, 17);
+    sceneryRect(ctx, "#2a3344", x + 106, 154, 49, 13);
+    sceneryRect(ctx, "#9cb6b4", x + 113, 157, 36, 4);
+    sceneryRect(ctx, "rgba(120,174,181,.10)", x + 108, 167, 47, 21);
+  }
+  drawSlidingDoor(SECRET_ENTRY, ["#5d6772", "#495666", "#b7997c"]);
+  drawSlidingDoor(SECRET_EXIT, ["#667580", "#4b5a68", solved ? "#9cd7b5" : "#b7997c"]);
+  const selected = flash?.until > elapsed ? flash.note : null;
+  const x = SECRET_CONSOLE;
+  sceneryRect(ctx, "#3d4753", x - 11, 408, 22, GROUND - 408);
+  sceneryRect(ctx, "#657582", x - 49, 339, 98, 75);
+  sceneryRect(ctx, "#162632", x - 44, 344, 88, 63);
+  sceneryRect(ctx, solved ? "#9de0c0" : elapsed < mistakeUntil ? "#ea8e82" : "#8a9eae", x - 33, 352, 66, 4);
+  for (const [i, pad] of SECRET_PADS.entries()) {
+    const light = selected === i;
+    sceneryRect(ctx, pad.color, x - 34 + i * 18, 365, 13, 13);
+    if (light) {
+      sceneryRect(ctx, "#f7e9c7", x - 32 + i * 18, 367, 9, 5);
+      sceneryRect(ctx, spotInk(pad.color, 0.18), x - 38 + i * 18, 361, 21, 21);
+    }
+    if (pad.x + pad.w < viewX || pad.x > right) continue;
+    const { x: px, y, w } = pad;
+    sceneryRect(ctx, "#202b37", px + 9, y + 13, w - 18, GROUND - y - 25);
+    sceneryRect(ctx, "#566174", px + w / 2 - 4, y + 16, 8, GROUND - y - 30);
+    sceneryRect(ctx, "#424e62", px, y, w, 14);
+    sceneryRect(ctx, pad.color, px, y, w, 4);
+    sceneryRect(ctx, light ? "#f8eaca" : pad.color, px + 15, y + 7, w - 30, light ? 5 : 2);
+    if (light) sceneryRect(ctx, spotInk(pad.color, 0.19), px - 7, y - 9, w + 14, 18);
+  }
+  for (let i = 0; i < SECRET_PATTERN.length; i++) {
+    sceneryRect(ctx, i < progress ? "#b5dcb6" : "#445769", x - 35 + i * 15, 390, 9, 5);
+  }
+  sceneryRect(ctx, "#233340", 1097, 412, 344, 5);
+  sceneryRect(ctx, solved ? "#9edaba" : "#646476", 1100, 412, 340, 2);
+}
+
+function spotInk(hex, opacity) {
+  const rgb = Number.parseInt(hex.slice(1), 16);
+  return `rgba(${rgb >> 16},${rgb >> 8 & 255},${rgb & 255},${opacity})`;
+}
+
 function paintNightSky(paint, width) {
   const bands = [[0, "#161b32"], [18, "#20243e"], [35, "#272f4a"], [53, "#303c58"],
     [68, "#394866"], [83, "#475474"], [99, "#525d79"], [123, "#3d4d67"]];
@@ -3737,6 +4111,11 @@ function drawRoof(viewX, viewWidth, now, scrollX = state.cameraX) {
   for (const deck of ROOF_STAGE.platforms) {
     if (visible(deck.x, deck.w)) drawRoofDeck(deck, viewX, right);
   }
+  if (state.roof.shutters[1].progress === 1 && visible(3265, 177)) {
+    sceneryRect(ctx, "#202937", 3265, 539, 177, 42);
+    sceneryRect(ctx, "#5e6876", 3265, 538, 177, 4);
+    for (let x = 3281; x < 3440; x += 30) sceneryRect(ctx, "#586879", x, 568, 12, 3);
+  }
   for (const [x, w] of [[-65, 155], [391, 92], [1510, 104], [3685, 106], [4440, 102]]) {
     if (!visible(x - 24, w + 48)) continue;
     sceneryRect(ctx, "#2c313d", x, 365, w, 90);
@@ -3749,10 +4128,12 @@ function drawRoof(viewX, viewWidth, now, scrollX = state.cameraX) {
     if (visible(x - 62, 124)) drawRoofDoor(x);
   }
   if (visible(ROOF_HATCH.x, ROOF_HATCH.w)) drawSlidingDoor(ROOF_HATCH, ["#71717e", "#494d61", "#c5a783"]);
+  if (visible(SECRET_ROOF_HATCH.x, SECRET_ROOF_HATCH.w)) drawSlidingDoor(SECRET_ROOF_HATCH, ["#626d7b", "#43515e", "#7d8f97"]);
   for (const [i, encounter] of ROOF_ENCOUNTERS.entries()) {
     const shutter = state.roof.shutters[i];
     if (visible(shutter.x - 12, shutter.w + 24)) drawRoofShutter(shutter, i + 1);
-    if (encounter.control && visible(encounter.control - 30, 60)) drawRoofControl(encounter.control, i);
+    const reader = roofReaderX(encounter);
+    if (visible(reader - 30, 60)) drawRoofControl(reader, i, encounter.control ? ROOF_CONTROL_Y : GROUND);
   }
   if (visible(ROOF_EXIT - 350, 690)) {
     const x = ROOF_EXIT;
@@ -3768,8 +4149,11 @@ function drawRoof(viewX, viewWidth, now, scrollX = state.cameraX) {
   }
   const ninja = PILOT_ARENA_X + PILOT_CENTER_X;
   if (state.roof.departure) {
-    const fall = PILOT_FALL[2];
-    drawPixelSprite(fall, "idle", ninja + 28 - fall.w / 2, GROUND - fall.h, false);
+    const { behind, bypass } = state.roof.departure;
+    const fall = bypass ? PILOT_BURNOUT : PILOT_FALL[2];
+    drawPixelSprite(fall, "idle", ninja + (bypass ? 0 : behind ? -28 : 28) - fall.w / 2, GROUND - fall.h, behind);
+  } else if (state.roof.overload) {
+    drawPilotOverload(ninja, GROUND, state.roof.overload.elapsed);
   } else if (state.mode !== "boss" && visible(ninja - 86, 172)) {
     drawPilotBody(null, now, ninja, GROUND);
   }
@@ -3842,23 +4226,23 @@ function drawRoofShutter({ x, y, w, h, progress, target }, number) {
   ctx.fillText(number, x + w / 2, 213);
 }
 
-function drawRoofControl(x, i) {
-  const { switchHeld, shutters } = state.roof;
-  const y = ROOF_CONTROL_Y;
+function drawRoofControl(x, i, y) {
+  const { switchHeld, shutters, card } = state.roof;
   const open = shutters[i].target === 1;
-  const ready = roofRoomCleared(i);
+  const ready = card === i && roofRoomCleared(i);
   const progress = open ? 1 : ready ? switchHeld / ROOF_SWITCH_HOLD : 0;
   sceneryRect(ctx, "#2a3340", x - 11, y - 57, 22, 57);
   sceneryRect(ctx, "#5a535b", x - 27, y - 82, 54, 46);
   sceneryRect(ctx, "#262c3b", x - 24, y - 79, 48, 36);
-  sceneryRect(ctx, open ? "#a5dac0" : ready ? "#f8d68e" : "#bf695d", x - 18, y - 73, 36, 4);
+  sceneryRect(ctx, open ? "#a5dac0" : ROOF_CARDS[i].color, x - 18, y - 73, 36, ready ? 6 : 4);
+  for (let j = 0; j <= i; j++) sceneryRect(ctx, ROOF_CARDS[i].color, x - 17 + j * 7, y - 64, 4, 3);
   sceneryRect(ctx, "#495662", x - 18, y - 56, 36, 7);
   if (progress) sceneryRect(ctx, "#a5dac0", x - 18, y - 56, Math.round(36 * progress), 7);
 }
 
 function drawHelicopter(now, anchorX = ROOF_EXIT, floor = GROUND) {
-  const millis = state.roof?.departure?.elapsed ?? 0;
-  const rise = smooth01((millis - ROOF_BOARD_MS - 380) / 1720);
+  const { elapsed: millis = 0, boardMs = ROOF_BOARD_MS } = state.roof?.departure ?? {};
+  const rise = smooth01((millis - boardMs - 380) / 1720);
   const x = anchorX + Math.round(118 * rise ** 2);
   const y = floor - Math.round(153 * rise ** 1.18);
   const block = (ink, dx, dy, w, h) => sceneryRect(ctx, ink, x + dx, y + dy, w, h);
@@ -3884,7 +4268,7 @@ function drawHelicopter(now, anchorX = ROOF_EXIT, floor = GROUND) {
   block("#c8b3b0", 39, -75, 21, 4);
   block("#a09da4", 72, -67, 14, 16);
   block("#232d38", -28, -78, 51, 45);
-  const open = Math.min(smooth01((millis - ROOF_BOARD_MS + 655) / 325), smooth01((ROOF_BOARD_MS + 370 - millis) / 255));
+  const open = Math.min(smooth01((millis - boardMs + 655) / 325), smooth01((boardMs + 370 - millis) / 255));
   const panel = Math.round(39 * (1 - open));
   block("#192231", -22, -72, 39, 34);
   block("#59717b", -22, -72, panel, 34);
@@ -3912,16 +4296,16 @@ function drawPilotArena(boss, now) {
 }
 
 function drawBoardingPlayer() {
-  const { elapsed, hatOn } = state.roof.departure;
-  if (elapsed >= ROOF_BOARD_MS + 70) return;
+  const { elapsed, hatOn, boardMs } = state.roof.departure;
+  if (elapsed >= boardMs + 70) return;
   ctx.save();
-  ctx.globalAlpha = 1 - smooth01((elapsed - ROOF_BOARD_MS + 100) / 170);
-  if (elapsed >= ROOF_BOARD_MS - 80) {
+  ctx.globalAlpha = 1 - smooth01((elapsed - boardMs + 100) / 170);
+  if (elapsed >= boardMs - 80) {
     ctx.beginPath();
     ctx.rect(ROOF_EXIT - 27, GROUND - 74, 47, 42);
     ctx.clip();
   }
-  ctx.translate(0, -Math.round(27 * smooth01((elapsed - ROOF_BOARD_MS + 248) / 248)));
+  ctx.translate(0, -Math.round(27 * smooth01((elapsed - boardMs + 248) / 248)));
   drawBeaver(player, Math.floor(elapsed / 95) % 2 ? "stepA" : "stepB", hatOn);
   ctx.restore();
 }
@@ -4467,6 +4851,13 @@ const PILOT_FALL = knockoutSprites(PILOT_INK, 5, [
     "#srrrrs#..################.", ".######....................",
   ],
 ]);
+const PILOT_BURNOUT = pixelSprite(PILOT_INK, { idle: [
+  "................##.........", ".........###...#lbl###.....",
+  "...##...#bmd###gmdkkd###...", "..#lg#..#bsgbdsbddkkddd#..",
+  ".#ddk#.##ssbbddbdkddddd#..", "..###.##sdkkdd##kddddd#...",
+  "......#################....",
+] }, 5);
+const PILOT_NO_HELMET = pixelSprite(PILOT_INK, { idle: PILOT_ROWS.slice(10) }, 5);
 const PILOT_SLEEVE = ["#191824", PILOT_INK.d, PILOT_INK.l, PILOT_INK.b, PILOT_INK.g];
 const PILOT_ARMS = [
   [[-2, 5, -2, 9], [3, 4, 3, 8]],
@@ -4526,11 +4917,41 @@ function drawPilotBody(boss, now, center, floor) {
 
 function drawPilot(boss, now) {
   if (state.knockout?.loser === "boss") {
-    drawKnockout(PILOT_FALL, PILOT_CENTER_X, DIRECTOR_FLOOR, 1, false);
+    drawKnockout(PILOT_FALL, fightingBossX(), DIRECTOR_FLOOR, boss.behind ? -1 : 1, boss.behind);
     return;
   }
   const view = pilotStageView(boss, now);
-  drawPilotBody(boss, now, PILOT_ARENA_X + PILOT_CENTER_X - Math.round(view.x), view.floor);
+  const x = PILOT_ARENA_X + PILOT_CENTER_X - Math.round(view.x);
+  ctx.save();
+  if (boss.behind) {
+    ctx.translate(x * 2, 0);
+    ctx.scale(-1, 1);
+  }
+  drawPilotBody(boss, now, x, view.floor);
+  ctx.restore();
+}
+
+function drawPilotOverload(x, floor, elapsed) {
+  if (elapsed < 1190) {
+    const reduced = reducedMotionQuery?.matches;
+    const flicker = reduced ? 0 : Math.round(3 * Math.sin(elapsed / 21) + 2 * Math.sin(elapsed / 9));
+    drawPilotBody(null, elapsed, x + flicker, floor);
+    const charge = clamp(elapsed / 1190, 0, 1);
+    const n = reduced ? 2 : 4;
+    const spark = sceneryRandom(705 + (reduced ? 0 : Math.floor(elapsed / 92)));
+    for (let i = 0; i < n; i++) {
+      const direction = i % 2 ? 1 : -1;
+      const px = x + direction * (20 + Math.floor(spark() * 33));
+      const y = floor - PILOT.h + 8 + Math.floor(spark() * 94);
+      for (let j = 0; j < 5; j++) {
+        const dx = direction * (j * 5 + Math.floor(spark() * 7 * charge));
+        sceneryRect(ctx, j === 1 ? "#ffe1ab" : "#85dbe6", px + dx, y + 4 * (j % 2), 5, 2);
+      }
+    }
+  } else if (elapsed < 1450) {
+    const dip = Math.round(smooth01((elapsed - 1190) / 260) * 28);
+    drawPixelSprite(PILOT_NO_HELMET, "idle", x - PILOT_NO_HELMET.w / 2, floor - PILOT_NO_HELMET.h + dip, false);
+  } else drawPixelSprite(PILOT_BURNOUT, "idle", x - PILOT_BURNOUT.w / 2, floor - PILOT_BURNOUT.h, true);
 }
 
 const BEAVER_PALETTE = {
@@ -5150,6 +5571,14 @@ function drawPickups() {
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(pulse, pulse);
+    if (pickup.kind === "keycard") {
+      sceneryRect(ctx, "#21282e", -15, -10, 30, 20);
+      sceneryRect(ctx, ROOF_CARDS[pickup.room].color, -12, -8, 24, 16);
+      sceneryRect(ctx, "#ebdbc0", -9, -5, 6, 5);
+      for (let i = 0; i <= pickup.room; i++) sceneryRect(ctx, "#2c3440", 8 - i * 5, 3, 3, 3);
+      ctx.restore();
+      continue;
+    }
     if (pickup.kind === "ammo") {
       sceneryRect(ctx, "#283443", -12, -9, 24, 18);
       sceneryRect(ctx, "#83bfbd", -12, 6, 24, 3);
@@ -5392,24 +5821,25 @@ document.getElementById("pauseRestartButton").addEventListener("click", () => {
   state.running = true;
   state.lastTime = performance.now();
 });
-document.getElementById("retryButton").addEventListener("click", () => {
+function retrySection() {
   ui.defeat.close();
   resetWorld(true);
-  state.running = true;
+  state.running = !ui.bossBriefing.open;
   state.lastTime = performance.now();
-});
+}
+document.getElementById("retryButton").addEventListener("click", retrySection);
 document.getElementById("restartButton").addEventListener("click", () => {
   ui.defeat.close();
   resetWorld(false);
   state.running = true;
   state.lastTime = performance.now();
 });
-function retryRoof() {
+function retryChapter() {
   if (!ui.victory.open) return;
   ui.victory.close();
-  startCampaignStage({ checkpoint: "roof", hp: 100 }, performance.now());
+  startCampaignStage({ checkpoint: "flight", hp: 100 }, performance.now());
 }
-document.getElementById("victoryRestartButton").addEventListener("click", retryRoof);
+document.getElementById("victoryRestartButton").addEventListener("click", retryChapter);
 function finishVictory() {
   ui.victory.close();
   showStartScreen();
@@ -5441,19 +5871,14 @@ bindTouchActivation("pauseRestartButton", () => {
   state.running = true;
   state.lastTime = performance.now();
 });
-bindTouchActivation("retryButton", () => {
-  if (ui.defeat.open) ui.defeat.close();
-  resetWorld(true);
-  state.running = true;
-  state.lastTime = performance.now();
-});
+bindTouchActivation("retryButton", retrySection);
 bindTouchActivation("restartButton", () => {
   if (ui.defeat.open) ui.defeat.close();
   resetWorld(false);
   state.running = true;
   state.lastTime = performance.now();
 });
-bindTouchActivation("victoryRestartButton", retryRoof);
+bindTouchActivation("victoryRestartButton", retryChapter);
 bindTouchActivation("victoryMenuButton", finishVictory);
 
 document.querySelectorAll(".touch-button").forEach((button) => {
