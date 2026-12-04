@@ -1,6 +1,8 @@
-const VOLCANO_NAMES = { flight: "Погоня", descent: "Жерло вулкана", hound: "Трёхглавый пёс", base: "База в вулкане" };
+const VOLCANO_NAMES = { flight: "Погоня", descent: "Жерло вулкана", hound: "Трёхглавый пёс" };
 const FLIGHT_LENGTH = 60;
-const DIVE_LENGTH = 4420;
+const DIVE_LENGTH = 6390;
+const DIVE_SPEED = 112;
+const DIVE_LANDING = 535;
 const CRATER_ENTRY_TIME = 2.95;
 const CRATER_SHOT_TIME = 1.02;
 const SNIPER_TRACK = 0.91;
@@ -15,7 +17,7 @@ const AIRFRAME = [
 ];
 const HOUND_PHRASE_STEPS = 48;
 const HOUND_ANSWER_STEP = 24;
-const HOUND_RING_LEAD = 1020;
+const HOUND_RESPONSE_LEAD = 1020;
 const FLIGHT_ROUTES = [
   { at: 0, name: "Город", sky: ["#17182e", "#494064"], far: "#393652", near: "#292940", lights: "#e5aa77" },
   { at: 12, name: "Промзона", sky: ["#17242f", "#594355"], far: "#41374a", near: "#2b2838", lights: "#f0ac71" },
@@ -24,20 +26,32 @@ const FLIGHT_ROUTES = [
   { at: 52, name: "Вулкан", sky: ["#291c2b", "#67404c"], far: "#513b4e", near: "#342638", lights: "#f5945e" },
 ];
 const SPEEDER_WAVES = [
-  [4, -1, 0.46], [8, 1, 0.33], [12, -1, 0.65, "charge"], [15, 1, 0.41, "repair"], [19, 1, 0.58], [22, -1, 0.27, "bomb"],
+  [7.6, -1, 0.46], [10.5, 1, 0.33], [13.5, -1, 0.65, "charge"], [16, 1, 0.41], [19, 1, 0.58], [22, -1, 0.27, "bomb"],
   [26, -1, 0.62, "charge"], [29, 1, 0.43], [33, 1, 0.28, "bomb"], [36, -1, 0.55], [39, -1, 0.33, "charge"],
-  [41, 1, 0.64, "repair"], [43, 1, 0.37], [45, -1, 0.25, "bomb"], [47, 1, 0.29, "charge"],
+  [41, 1, 0.64], [43, 1, 0.37], [45, -1, 0.25, "bomb"], [47, 1, 0.29, "charge"],
   [49, -1, 0.62], [51, 1, 0.44, "charge"], [54, -1, 0.34, "bomb"],
 ];
+const SPEEDER_REPAIRS = new Set([1, 3, 6, 8, 11, 14, 16]);
 const DIVE_HAZARDS = [
-  [460, "ledge", 0.29, 0.21], [750, "ledge", 0.72, 0.22], [1030, "gun", 0.20], [1260, "ledge", 0.34, 0.29],
-  [1490, "beam", 0.18, 0.65], [1650, "beam", 0.82, 0.52], [1810, "beam", 0.18, 0.34],
-  [2040, "gun", 0.81],
-  [2330, "sweep", 0.18, 0.44], [2480, "beam", 0.82, 0.63], [2630, "sweep", 0.18, 0.57], [2790, "beam", 0.82, 0.36],
-  [3020, "gun", 0.20],
-  [3260, "sweep", 0.82, 0.36], [3400, "beam", 0.18, 0.51], [3540, "sweep", 0.82, 0.62], [3690, "beam", 0.18, 0.43],
+  [440, "ledge", 0.27, 0.22],
+  [690, "beam", 0.23, 0.63], [890, "beam", 0.77, 0.49], [1090, "sweep", 0.23, 0.35],
+  [1510, "gun", 0.20], [1880, "gun", 0.81], [2240, "gun", 0.20],
+  [2690, "beam", 0.23, 0.63], [2950, "mill", 0.47, 0.72], [3270, "sweep", 0.77, 0.38],
+  [3740, "gun", 0.81], [4090, "gun", 0.20], [4450, "gun", 0.81],
+  [4840, "beam", 0.77, 0.37], [5130, "mill", 0.55, 0.26], [5400, "sweep", 0.23, 0.56],
+  [5630, "beam", 0.77, 0.42],
 ];
-const LASER_SECTORS = [[1380, 1870], [2220, 2850], [3150, 3750]];
+const LASER_SECTORS = [[585, 1160], [2580, 3340], [4740, 5690]];
+const DIVE_MEDKITS = [[548, 0.54], [1280, 0.49], [2440, 0.51], [3485, 0.51], [4610, 0.51], [5750, 0.50]];
+const DIVE_TAIL = 0.21;
+const MILL_RADIUS = 180;
+const LASER_INK = { on: "#cb76c2", core: "#ffe2f2", ready: "#ad9ad1", dead: "#624e67" };
+const FLIGHT_MOVE_HINT = { title: "Набери высоту", keys: ["↑", "↓"], touchKeys: ["↑", "↓"] };
+const FLIGHT_FIRE_HINT = { title: "Огонь", keys: ["J"], touchKeys: ["Удар хвостом"] };
+const DIVE_MOVE_HINT = { title: "Маневрируй", keys: ["←", "→"] };
+const DIVE_AIM_HINT = { title: "Закрой бойницу", keys: ["K"], touchKeys: ["Бросок"] };
+const DIVE_LASER_HINT = { title: "Стреляй по излучателю", keys: ["L"], touchKeys: ["Выстрел"] };
+const DIVE_MILL_HINT = { title: "Шляпой по зелёному выключателю", keys: ["K"], touchKeys: ["Бросок"] };
 const HOUND_LINES = [
   [43, 3, [[0, 0, 55], [8, 1, 58]]],
   [39, 4, [[0, 1, 58], [4, 2, 63], [10, 0, 55]]],
@@ -63,22 +77,28 @@ function makeHoundScore() {
 function makeExpedition(checkpoint) {
   if (!Object.hasOwn(VOLCANO_NAMES, checkpoint)) return null;
   return {
-    kind: checkpoint, elapsed: 0, depth: 0, x: checkpoint === "base" ? 123 : W * 0.46,
+    kind: checkpoint, elapsed: 0, depth: 0, x: W * 0.46,
     y: checkpoint === "flight" ? H * 0.42 : H * 0.35,
-    vx: 0, vy: 0, aim: 1, cooldown: 0, hitAt: -10, crash: null, boarding: null, nextWave: 0,
+    vx: 0, vy: 0, aim: 1, cooldown: 0, hitAt: -10, crash: null, nextWave: 0,
     enemies: [], bullets: [], sparks: [], repairs: [], explosions: [],
-    hazards: DIVE_HAZARDS.map(([z, kind, x, gap]) => ({ z, kind, x: x * W, gap, shotAt: -1 })),
+    hat: null, action: null, actionUntil: 0, tailHit: false,
+    medkits: checkpoint === "descent" ? DIVE_MEDKITS.map(([z, x]) => ({ z, x: x * W })) : [],
+    hazards: DIVE_HAZARDS.map(([z, kind, x, gap]) => ({
+      z, kind, x: x * W, gap, shotAt: -1, disabledUntil: 0, angle: z * 0.031,
+    })),
   };
 }
 
 function expeditionHint(scene) {
-  if (!scene || scene.crash || scene.boarding) return null;
-  if (scene.kind === "flight" && !scene.launch && scene.elapsed < 8) {
-    return scene.elapsed < 2.8
-      ? { title: "Набери высоту", keys: ["↑", "↓"], touchKeys: ["Вверх", "Вниз"] }
-      : { title: "Огонь", keys: ["J"], touchKeys: ["Удар хвостом"] };
+  if (!scene || scene.crash || scene.landing) return null;
+  if (scene.kind === "flight" && !scene.launch && scene.elapsed < 7.5) {
+    return scene.elapsed < 3.9 ? FLIGHT_MOVE_HINT : FLIGHT_FIRE_HINT;
   }
-  if (scene.kind === "descent" && scene.elapsed < 4) return { title: "Маневрируй", keys: ["←", "→"] };
+  if (scene.kind === "descent" && scene.elapsed < 3.1) return DIVE_MOVE_HINT;
+  if (scene.kind === "descent" && scene.depth > 520 && scene.depth < 720 && player.ammo > 0) return DIVE_LASER_HINT;
+  if (scene.kind === "descent" && scene.hazards.some((h) => h.kind === "gun" && h.shotAt > scene.elapsed && !h.blocked)) return DIVE_AIM_HINT;
+  if (scene.kind === "descent" && scene.hazards.some((h) => h.kind === "mill" &&
+      h.z - scene.depth > -40 && h.z - scene.depth < 243 && !h.everDisabled)) return DIVE_MILL_HINT;
   return null;
 }
 
@@ -93,7 +113,12 @@ function expeditionControls(kind) {
 }
 
 function expeditionInput(scene, code) {
-  if (!state.running || scene.crash || scene.launch || scene.kind !== "flight") return;
+  if (!state.running || scene.crash || scene.launch) return;
+  if (scene.kind === "descent") {
+    startDiveAction(scene, code);
+    return;
+  }
+  if (scene.kind !== "flight") return;
   if (code === "ArrowLeft" || code === "KeyA") scene.aim = -1;
   if (code === "ArrowRight" || code === "KeyD") scene.aim = 1;
   if (code === "KeyL") scene.aim *= -1;
@@ -110,7 +135,7 @@ function fireExpeditionShot(scene) {
   for (const offset of [2, 14]) {
     scene.bullets.push({ x: scene.x + 14 + scene.aim * 32, y: scene.y + offset, vx: scene.aim * 710, vy: 0, friendly: true });
   }
-  tone(280, 0.075, { endFrequency: 108, volume: 0.027, type: "triangle" });
+  playExpeditionSound("cannon");
 }
 
 function expeditionSparks(scene, x, y, color, count = 9) {
@@ -165,21 +190,6 @@ function advanceExpedition(dt, now) {
   scene.previousY = scene.y;
   const dx = expeditionAxis(["KeyA", "ArrowLeft"], ["KeyD", "ArrowRight"]);
   const dy = expeditionAxis(["KeyW", "ArrowUp"], ["KeyS", "ArrowDown"]);
-  if (scene.kind === "base") {
-    scene.vx = approach(scene.vx, dx * 245, dt * 1100);
-    scene.x = clamp(scene.x + scene.vx * dt, 85, W - 90);
-    if (scene.x >= W - 125 && !scene.boarding) {
-      scene.boarding = { start: scene.elapsed, x: scene.x };
-      clearInputState();
-      playSound("gate");
-    }
-    if (scene.boarding) {
-      const progress = smooth01((scene.elapsed - scene.boarding.start) / 0.86);
-      scene.x = scene.boarding.x + (W - 96 - scene.boarding.x) * progress;
-      if (progress === 1) finishExpedition();
-    }
-    return;
-  }
   if (scene.kind === "flight") {
     advanceFlight(scene, dx, dy, dt, now);
   } else {
@@ -206,7 +216,7 @@ function advanceFlight(scene, dx, dy, dt, now) {
     const age = scene.elapsed - crash.at;
     if (age >= CRATER_SHOT_TIME && !crash.struck) {
       crash.struck = true;
-      playSound("bossFall");
+      playExpeditionSound("sniper");
       expeditionExplosion(scene, scene.x, scene.y, 1.8);
     }
     if (crash.struck) {
@@ -236,7 +246,7 @@ function advanceFlight(scene, dx, dy, dt, now) {
     const [, side, lane, attack] = wave;
     scene.enemies.push({ x: side < 0 ? -55 : W + 55, y: H * lane,
       side, born: scene.elapsed, hp: scene.elapsed >= 38 ? 3 : 2, nextShot: scene.elapsed + 1.15,
-      shotsLeft: scene.elapsed >= 36 ? 3 : 2, attack });
+      shotsLeft: scene.elapsed >= 36 ? 3 : 2, attack, dropsRepair: SPEEDER_REPAIRS.has(scene.nextWave) });
     scene.nextWave++;
   }
   for (const enemy of scene.enemies) {
@@ -258,6 +268,7 @@ function advanceFlight(scene, dx, dy, dt, now) {
       scene.bullets.push(kind === "bomb"
         ? { x: enemy.x, y: enemy.y + 14, vx: -enemy.side * 116, vy: 34, kind, age: 0 }
         : { x: enemy.x - enemy.side * SPEEDER_NOSE, y: enemy.y + 5, vx, vy: enemy.shotVy ?? 0, kind });
+      playExpeditionSound(kind === "charge" ? "charge" : kind === "bomb" ? "drop" : "speederShot");
       enemy.shotsLeft--;
       enemy.nextShot += scene.elapsed > 38 ? 1.06 : 1.5;
       enemy.shotVy = undefined;
@@ -281,21 +292,160 @@ function craterParachute(crash, age) {
 }
 
 function expeditionExplosion(scene, x, y, power = 1, repair = false) {
+  playExpeditionSound("explosion", power);
   scene.explosions.push({ x, y, power, repair, age: 0 });
   expeditionSparks(scene, x, y, "#fff3ba", 12);
   expeditionSparks(scene, x, y, "#ff6d4d", 14);
 }
 
+function diveTargets(scene) {
+  return scene.hazards.flatMap((hazard) => {
+    const distance = hazard.z - scene.depth;
+    if (distance < -150 || distance > 243 || hazard.kind === "ledge" || scene.elapsed < hazard.disabledUntil) return [];
+    const y = scene.y + distance;
+    if (hazard.kind === "gun") {
+      return hazard.shotAt > 0 && !hazard.fired && !hazard.blocked
+        ? [{ x: sniperMuzzle(hazard), y, hazard }] : [];
+    }
+    return [{ x: hazard.kind === "mill" ? hazard.gap * W : hazard.x, y, hazard }];
+  });
+}
+
+function diveTailBox(scene) {
+  return scene.actionFacing > 0 ? [-8, -39, 68, 34] : [-68, -39, 8, 34];
+}
+
+function startDiveAction(scene, code) {
+  if (scene.landing || scene.elapsed < scene.actionUntil || !["KeyJ", "KeyL", "KeyK"].includes(code)) return;
+  if (code === "KeyL" && player.ammo <= 0 || code === "KeyK" && scene.hat) return;
+  const action = code === "KeyJ" ? "tail" : code === "KeyK" ? "hat" : "shot";
+  scene.action = action;
+  scene.actionFacing = scene.aim;
+  scene.actionAt = scene.elapsed;
+  scene.actionUntil = scene.elapsed + (action === "tail" ? DIVE_TAIL : 0.18);
+  scene.tailHit = false;
+  if (action === "tail") {
+    playSound("tail");
+    return;
+  }
+  const x = scene.x + scene.aim * (action === "hat" ? 28 : 18);
+  const y = scene.y - BEAVER_STANDING.h / 2 + (action === "hat" ? 18 : 46);
+  const targets = diveTargets(scene).filter((target) => Math.sign(target.x - scene.x) === scene.aim);
+  const scored = ({ x, y }) => Math.abs(x - scene.x) + 1.7 * Math.abs(y - scene.y);
+  const target = targets.reduce((best, item) => !best || scored(item) < scored(best) ? item : best, null);
+  const speed = action === "hat" ? 525 : 780;
+  const dx = target ? target.x - x : scene.aim * 150;
+  const dy = target ? target.y - y - Math.abs(dx) * DIVE_SPEED / speed : action === "hat" ? -16 : 0;
+  const length = Math.hypot(dx, dy) || 1;
+  const shot = { x, y, vx: dx * speed / length, vy: dy * speed / length };
+  if (action === "shot") {
+    scene.shotAngle = Math.atan2(shot.vy, Math.abs(shot.vx));
+    player.ammo--;
+    scene.bullets.push({ ...shot, friendly: true, kind: "diveShot" });
+    updateHud();
+    playSound("revolver");
+  } else {
+    scene.hat = { ...shot, age: 0, tagged: false, direction: scene.aim };
+    playSound("hat");
+  }
+}
+
+function interruptDiveHazard(scene, target, action) {
+  const { hazard, x, y } = target;
+  if (hazard.kind === "gun") {
+    hazard.blocked = true;
+  } else if (hazard.kind === "mill") {
+    hazard.everDisabled = true;
+    hazard.disabledUntil = scene.elapsed + 4.1;
+  } else {
+    hazard.disabledUntil = scene.elapsed + (action === "shot" ? 2.45 : action === "hat" ? 1.65 : 1.22);
+  }
+  expeditionSparks(scene, x, y, "#a9fbe1");
+  playExpeditionSound("interrupt");
+}
+
+function hitDiveTarget(scene, x, y, endX, endY, pad, action) {
+  const target = diveTargets(scene).find(({ x: tx, y: ty }) =>
+    sweptExpeditionHit(x, y, endX, endY, [tx - 19, ty - 20, tx + 19, ty + 20], pad));
+  if (!target) return false;
+  interruptDiveHazard(scene, target, action);
+  return true;
+}
+
+function advanceDiveActions(scene, dt) {
+  const tail = scene.action === "tail" && scene.elapsed < scene.actionUntil;
+  if (tail && !scene.tailHit) {
+    const [l, t, r, b] = diveTailBox(scene);
+    const target = diveTargets(scene).find(({ x, y }) =>
+      x > scene.x + l && x < scene.x + r && y > scene.y + t && y < scene.y + b);
+    if (target) {
+      interruptDiveHazard(scene, target, "tail");
+      scene.tailHit = true;
+    }
+  }
+  const hat = scene.hat;
+  if (!hat) return;
+  const oldX = hat.x;
+  const oldY = hat.y;
+  hat.age += dt;
+  if (hat.age > 0.56 || hat.tagged) {
+    const dx = scene.x - hat.x;
+    const dy = scene.y - BEAVER_STANDING.h / 2 + 18 - hat.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance < 19 || hat.age > 2.1) {
+      scene.hat = null;
+      return;
+    }
+    hat.vx = dx * 650 / distance;
+    hat.vy = dy * 650 / distance;
+  }
+  hat.x += hat.vx * dt;
+  hat.y += hat.vy * dt;
+  if (!hat.tagged && hitDiveTarget(scene, oldX, oldY, hat.x, hat.y, 10, "hat")) hat.tagged = true;
+}
+
+function advanceDiveMedkits(scene) {
+  for (const kit of scene.medkits) {
+    if (kit.used || Math.abs(kit.z - scene.depth) > 25 || Math.abs(kit.x - scene.x) > 32 ||
+        player.hp === 100 && player.ammo === 3) continue;
+    kit.used = true;
+    player.hp = Math.min(100, player.hp + 21);
+    player.ammo = Math.min(3, player.ammo + 1);
+    playSound("pickup");
+    updateHud();
+  }
+}
+
+function millSpokes(hazard, distance) {
+  return Array.from({ length: 3 }, (_, i) => {
+    const angle = hazard.angle + i * Math.PI * 2 / 3;
+    return [hazard.x + Math.cos(angle) * MILL_RADIUS, distance + Math.sin(angle) * MILL_RADIUS];
+  });
+}
+
+function millCollision(scene, hazard, distance) {
+  if (Math.abs(distance) > MILL_RADIUS + 20) return false;
+  if (Math.abs(distance) < 70 && Math.abs(scene.x - hazard.x) > MILL_RADIUS - 12) return true;
+  if (Math.hypot(scene.x - hazard.x, distance) < 29) return true;
+  return millSpokes(hazard, distance).some(([x, y]) => {
+    const dx = x - hazard.x;
+    const dy = y - distance;
+    const at = clamp(((scene.x - hazard.x) * dx - distance * dy) / (MILL_RADIUS ** 2), 0, 1);
+    return Math.hypot(scene.x - hazard.x - dx * at, distance + dy * at) < 16;
+  });
+}
+
 function advanceDescent(scene, dx, dt, now) {
-  scene.depth = Math.min(DIVE_LENGTH, scene.depth + dt * 112);
-  if (scene.depth >= DIVE_LENGTH - 525) {
+  scene.depth = Math.min(DIVE_LENGTH, scene.depth + dt * DIVE_SPEED);
+  if (scene.depth >= DIVE_LENGTH - DIVE_LANDING) {
     if (!scene.landing) {
       scene.landing = { x: scene.x, boss: createBossState(now, "hound") };
       scene.vx = 0;
       scene.bullets.length = 0;
+      scene.hat = null;
     }
     const p = descentLanding(scene);
-    scene.x = scene.landing.x + (BOSS_HERO_X - scene.landing.x) * smooth01(p / 0.82);
+    scene.x = scene.landing.x + (BOSS_HERO_X - scene.landing.x) * smooth01(p / 0.86);
     scene.y = H * 0.36 + (DIRECTOR_FLOOR - BEAVER_STANDING.h / 2 - H * 0.36) * p;
     if (p === 1) {
       startCampaignStage({ checkpoint: "hound", hp: player.hp }, now, { autoHound: true });
@@ -307,29 +457,36 @@ function advanceDescent(scene, dx, dt, now) {
   scene.x = clamp(scene.x + scene.vx * dt, W * 0.23, W * 0.77);
   scene.y = H * 0.36;
   if (dx) scene.aim = dx;
+  advanceDiveActions(scene, dt);
+  advanceDiveMedkits(scene);
   for (const hazard of scene.hazards) {
     const distance = hazard.z - scene.depth;
-    if (hazard.kind === "gun" && distance < 286 && hazard.shotAt < 0) {
+    if (hazard.kind === "mill") {
+      if (scene.elapsed >= hazard.disabledUntil) hazard.angle += 1.12 * dt * (hazard.gap < 0.5 ? 1 : -1);
+      if (scene.elapsed >= hazard.disabledUntil && millCollision(scene, hazard, distance)) expeditionDamage(scene, 19);
+    }
+    if (hazard.kind === "gun" && !hazard.blocked && distance < 286 && hazard.shotAt < 0) {
       hazard.shotAt = scene.elapsed + SNIPER_TRACK + SNIPER_LOCK;
       hazard.aimX = scene.x;
       playSound("gate");
     }
-    if (hazard.kind === "gun" && hazard.shotAt > 0 && scene.elapsed < hazard.shotAt - SNIPER_LOCK) {
+    if (hazard.kind === "gun" && !hazard.blocked && hazard.shotAt > 0 && scene.elapsed < hazard.shotAt - SNIPER_LOCK) {
       hazard.aimX = scene.x;
     }
-    if (hazard.kind === "gun" && hazard.shotAt > 0 && scene.elapsed >= hazard.shotAt && !hazard.fired) {
+    if (hazard.kind === "gun" && !hazard.blocked && hazard.shotAt > 0 && scene.elapsed >= hazard.shotAt && !hazard.fired) {
       const muzzle = sniperMuzzle(hazard);
       const dx = hazard.aimX - muzzle;
       const dy = 1 - distance;
       const length = Math.hypot(dx, dy) || 1;
       scene.bullets.push({ x: muzzle, y: scene.y + distance - 1, vx: dx * 580 / length, vy: dy * 580 / length, kind: "sniper" });
       hazard.fired = true;
-      playSound("revolver");
+      playExpeditionSound("sniper");
     }
     if (hazard.kind === "ledge" && Math.abs(distance) < 28 && Math.abs(scene.x - hazard.x) < hazard.gap * W / 2 + 11) {
       expeditionDamage(scene, 14);
     }
-    if ((hazard.kind === "beam" || hazard.kind === "sweep") && distance <= 12 && distance >= -23) {
+    if ((hazard.kind === "beam" || hazard.kind === "sweep") && scene.elapsed >= hazard.disabledUntil &&
+        distance <= 12 && distance >= -23) {
       const [left, right] = descentGap(hazard, distance);
       if (scene.x - 13 < left || scene.x + 13 > right) expeditionDamage(scene, 18);
     }
@@ -338,7 +495,7 @@ function advanceDescent(scene, dx, dt, now) {
 }
 
 function descentLanding(scene) {
-  return smooth01((scene.depth - DIVE_LENGTH + 525) / 525);
+  return smooth01((scene.depth - DIVE_LENGTH + DIVE_LANDING) / DIVE_LANDING);
 }
 
 function sniperMuzzle(hazard) {
@@ -381,6 +538,10 @@ function advanceExpeditionBullets(scene, dt) {
     shot.x += shot.vx * dt;
     shot.y += shot.vy * dt;
     if (shot.friendly) {
+      if (shot.kind === "diveShot") {
+        shot.spent = hitDiveTarget(scene, beforeX, beforeY, shot.x, shot.y, 3, "shot");
+        continue;
+      }
       const { halfWidth, halfHeight } = SPEEDER_HIT;
       const target = [-halfWidth, -halfHeight, halfWidth, halfHeight];
       const enemy = scene.enemies.find((e) => e.hp > 0 && sweptExpeditionHit(beforeX - (e.previousX ?? e.x),
@@ -390,13 +551,19 @@ function advanceExpeditionBullets(scene, dt) {
         shot.spent = true;
         if (enemy.hp) expeditionSparks(scene, enemy.x, enemy.y, "#ffdf9a", 5);
         else {
-          const repair = enemy.attack === "repair";
+          const repair = enemy.dropsRepair;
           expeditionExplosion(scene, enemy.x, enemy.y, 1, repair);
           if (repair) scene.repairs.push({ x: enemy.x, y: enemy.y + 6, age: 0 });
-          tone(100, 0.16, { endFrequency: 38, volume: 0.031, type: "triangle" });
         }
       }
     } else {
+      if (scene.kind === "descent" && scene.action === "tail" && scene.elapsed < scene.actionUntil &&
+          sweptExpeditionHit(beforeX - scene.x, beforeY - scene.y, shot.x - scene.x, shot.y - scene.y, diveTailBox(scene), 5)) {
+        shot.spent = true;
+        expeditionSparks(scene, shot.x, shot.y, "#f9d681");
+        playExpeditionSound("interrupt");
+        continue;
+      }
       const bounds = scene.kind === "flight" ? AIRFRAME : [[-15, -15, 15, 20]];
       const radius = shot.kind === "bomb" ? 10 : shot.kind === "charge" ? 8 : 3;
       const hit = bounds.some((box) => sweptExpeditionHit(beforeX - (scene.previousX ?? scene.x),
@@ -419,37 +586,169 @@ function advanceExpeditionBullets(scene, dt) {
   scene.bullets = scene.bullets.filter(({ x, y, spent }) => !spent && x > -45 && x < W + 45 && y > -35 && y < H + 35);
 }
 
-function finishExpedition() {
-  state.running = false;
-  clearInputState();
-  writeCampaignProgress({ ...state.campaign, volcanoCompleted: true });
-  document.getElementById("victoryTitle").textContent = "База найдена";
-  document.getElementById("victoryText").textContent = "Бобёр добрался до базы внутри вулкана.";
-  document.getElementById("victoryRestartButton").textContent = "Повторить главу";
-  playSound("checkpoint");
-  ui.victory.showModal();
+const FLIGHT_SCORE_STEP = 0.083;
+const DIVE_SCORE_STEP = 0.245;
+// Four compound beats per bar. The fanfare is original; the gallop and orchestration are the reference.
+const FLIGHT_FANFARE = [
+  [48, 3, [[0, 67, 4], [4, 70, 2], [6, 72, 5], [12, 75, 4], [16, 74, 2], [18, 72, 4]]],
+  [44, 4, [[0, 68, 5], [6, 72, 5], [12, 75, 3], [16, 77, 2], [18, 75, 5]]],
+  [51, 4, [[0, 79, 5], [6, 77, 4], [10, 75, 2], [12, 70, 5], [18, 74, 4]]],
+  [43, 4, [[0, 74, 4], [5, 75, 1], [6, 74, 4], [10, 71, 2], [12, 67, 4], [18, 71, 5]]],
+  [48, 3, [[0, 72, 5], [6, 75, 4], [10, 77, 2], [12, 79, 6], [18, 82, 5]]],
+  [41, 3, [[0, 80, 5], [6, 77, 5], [12, 72, 4], [16, 75, 2], [18, 77, 5]]],
+  [44, 4, [[0, 84, 5], [6, 82, 4], [10, 80, 2], [12, 79, 4], [18, 77, 5]]],
+  [43, 4, [[0, 74, 4], [4, 75, 2], [6, 77, 5], [12, 79, 4], [16, 74, 2], [18, 71, 5]]],
+];
+const DIVE_HARMONY = [[38, 45, 50], [34, 41, 53], [37, 44, 49], [33, 40, 48]];
+
+function flightBrass(midi, at, duration, volume) {
+  tone(midiFrequency(midi), duration, { at, type: "triangle", volume, attack: 0.024, output: soundtrack.bus });
+  tone(midiFrequency(midi + 0.09), duration * 0.91, { at, type: "sawtooth", volume: volume * 0.26,
+    attack: 0.033, output: soundtrack.bus });
 }
 
-function playExpeditionStep(at) {
-  const scene = state.expedition;
-  const index = soundtrack.step;
-  const tick = index % 16;
-  const [root, third] = CHASE_HARMONY[Math.floor(index / 16) % CHASE_HARMONY.length];
-  if (scene.kind === "flight") {
-    const section = flightRoute(scene.elapsed);
-    playRoofBeat(tick, at, root, third, section === 1 || section >= 3, section !== 2);
-    const accent = [1, 5, 11, 13].indexOf(tick);
-    if (accent !== -1 && section !== 2) {
-      musicNote(root + 24 + [0, third, 7, 12][accent], at, 0.095, 0.032, "triangle");
-    }
-    if (section === 1 && tick % 4 === 3) musicNoise(at, 0.071, 0.059, soundtrack.hatFilter);
-  } else {
-    if (tick === 0 || tick === 8) musicKick(at, 0.11);
-    if (tick === 0 || tick === 6 || tick === 12) musicNote(root - 12, at, 0.28, 0.105);
-    if (tick === 0) playMusicPad(root - 7, at, 1.1);
-    if (tick === 4 || tick === 11) musicNote(root + 12 + third, at, 0.17, 0.045);
-    if (scene.kind === "descent" && scene.depth > 1500 && tick % 4 === 2) musicNoise(at, 0.055, 0.04, soundtrack.hatFilter);
+function playFlightScore(index, at, elapsed) {
+  const length = 24;
+  const bar = Math.floor(index / length);
+  const tick = index % length;
+  const [root, third, line] = FLIGHT_FANFARE[bar % FLIGHT_FANFARE.length];
+  const accent = tick % 6 === 0;
+  const pulse = [0, 3, 5].includes(tick % 6);
+  if (pulse) {
+    const interval = tick % 12 < 6 ? 0 : 7;
+    musicNote(root + interval, at, accent ? 0.20 : 0.10, accent ? 0.12 : 0.076);
+    if (elapsed > 4 || accent) musicNote(root + interval + 12, at, 0.12, accent ? 0.067 : 0.042, "square");
   }
+  if (tick % 2 === 0 && elapsed >= 4) {
+    const string = [12, 19, 12 + third, 19, 24, 19][(tick / 2) % 6];
+    musicNote(root + string, at, 0.10, accent ? 0.05 : 0.029, "triangle");
+  }
+  if (accent) musicKick(at, tick % 12 === 0 ? 0.17 : 0.105);
+  if (tick === 6 || tick === 18) musicSnare(at, 0.089);
+  if (tick === 21 || tick === 23 || tick === 11) musicNoise(at, 0.055, 0.049, soundtrack.hatFilter);
+  if (tick === 0 || tick === 12) {
+    flightBrass(root + 7, at, 0.42, 0.057);
+    flightBrass(root + 12 + third, at, 0.39, 0.052);
+  }
+  for (const [step, midi, duration] of line) {
+    if (step !== tick) continue;
+    flightBrass(midi, at, duration * FLIGHT_SCORE_STEP, accent ? 0.15 : 0.095);
+    if (bar % 8 >= 4 && accent) flightBrass(midi - 12, at, 0.29, 0.047);
+  }
+}
+
+function flightStepDuration(step) {
+  const pilotStep = PILOT_SCORE.beatMs / 6000;
+  return pilotStep + (FLIGHT_SCORE_STEP - pilotStep) * smooth01((step - 12) / 58);
+}
+
+function playFlightPassage(index, at) {
+  const intro = 72;
+  if (index >= intro) {
+    playFlightScore(index - intro, at, (index - intro) * FLIGHT_SCORE_STEP + 4);
+    return;
+  }
+  const tick = index % 24;
+  const bar = Math.floor(index / 24);
+  const root = [state.roof?.departure?.scoreBridge.root ?? state.expedition?.launchRoot ?? 50, 43, 48][bar];
+  const lift = smooth01(index / intro);
+  const pulse = tick % 6;
+  if (pulse === 0 || pulse === 3 || (bar > 0 && pulse === 5)) {
+    musicNote(root + (tick >= 12 ? 7 : 0), at, pulse ? 0.10 : 0.31, 0.076 + lift * 0.04);
+    if (!pulse) musicKick(at, 0.092 + lift * 0.06);
+  }
+  if (pulse === 0 || pulse === 3) {
+    const pitch = root + [12, 19, 24, 19][Math.floor(tick / 6)];
+    playPilotPluck(pitch, at, pulse ? 0.09 : 0.24, soundtrack.bus);
+    if (index >= 24) flightBrass(pitch, at, pulse ? 0.13 : 0.36, lift * (pulse ? 0.025 : 0.105));
+  }
+  if (tick === 6 || tick === 18) musicNoise(at, 0.10, 0.038 + 0.031 * lift, soundtrack.hatFilter);
+  if (tick === 0) flightBrass(root + (bar === 2 ? 15 : 7), at, 0.65, 0.048 + lift * 0.034);
+}
+
+function playDiveScore(index, at, depth) {
+  const tick = index % 16;
+  const bar = Math.floor(index / 16);
+  const [root, fifth, color] = DIVE_HARMONY[bar % DIVE_HARMONY.length];
+  if (tick === 0) {
+    for (const [midi, level] of [[root - 12, 0.13], [root, 0.055], [fifth, 0.033], [color, 0.023]]) {
+      tone(midiFrequency(midi), 3.65, { at, type: "sine", volume: level, attack: 0.73, output: soundtrack.bus });
+    }
+  }
+  if (tick === 3 || tick === 10 || depth > 2200 && tick === 14) {
+    const size = tick === 10 ? 1 : 0.64;
+    const base = (bar % 2 ? 51 : 43) * size;
+    tone(base * 1.67, 0.39, { at, type: "sine", endFrequency: base, volume: 0.13 * size,
+      attack: 0.023, output: soundtrack.bus });
+    tone(base * 2.35, 0.18, { at: at + 0.026, type: "triangle", endFrequency: base * 1.43,
+      volume: 0.061 * size, output: soundtrack.bus });
+    expeditionNoise(at + 0.021, 0.105, 0.049 * size, 340, soundtrack.bus);
+  }
+  if (tick === 7 || tick === 13 && bar % 2 === 1) {
+    tone(midiFrequency(color + (tick === 7 ? 12 : 19)), 0.83, { at, type: "triangle", volume: 0.032,
+      attack: 0.17, output: soundtrack.bus });
+  }
+}
+
+let expeditionNoiseBuffer;
+let rotorAt = -1;
+
+function expeditionNoise(at, duration, volume, cutoff, output = audioContext.destination) {
+  if (!expeditionNoiseBuffer) {
+    expeditionNoiseBuffer = audioContext.createBuffer(1, Math.ceil(audioContext.sampleRate * 0.8), audioContext.sampleRate);
+    const data = expeditionNoiseBuffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  }
+  const wave = audioContext.createBufferSource();
+  const filter = audioContext.createBiquadFilter();
+  const envelope = audioContext.createGain();
+  wave.buffer = expeditionNoiseBuffer;
+  filter.type = "lowpass";
+  filter.frequency.setValueAtTime(cutoff, at);
+  envelope.gain.setValueAtTime(0.0001, at);
+  envelope.gain.exponentialRampToValueAtTime(volume, at + 0.012);
+  envelope.gain.exponentialRampToValueAtTime(0.0001, at + duration);
+  wave.connect(filter);
+  filter.connect(envelope);
+  envelope.connect(output);
+  wave.start(at, Math.random() * 0.12, duration);
+}
+
+function playExpeditionSound(kind, power = 1) {
+  if (audioContext?.state !== "running" || document.hidden) return;
+  const at = audioContext.currentTime + 0.007;
+  if (kind === "cannon") {
+    expeditionNoise(at, 0.071, 0.075, 1840);
+    expeditionNoise(at + 0.037, 0.062, 0.048, 1260);
+    tone(126, 0.080, { at, endFrequency: 63, volume: 0.046, type: "triangle" });
+  } else if (kind === "explosion") {
+    expeditionNoise(at, 0.49, Math.min(0.21, 0.13 * power), 920);
+    tone(105, 0.37, { at, endFrequency: 34, volume: Math.min(0.17, 0.095 * power), type: "sine" });
+    expeditionNoise(at + 0.075, 0.30, 0.050, 1850);
+  } else if (kind === "sniper") {
+    expeditionNoise(at, 0.16, 0.12, 2800);
+    tone(190, 0.17, { at, endFrequency: 57, volume: 0.061, type: "triangle" });
+  } else if (kind === "interrupt") {
+    tone(420, 0.17, { at, endFrequency: 112, volume: 0.052, type: "triangle" });
+    expeditionNoise(at + 0.02, 0.11, 0.055, 1950);
+  } else {
+    const heavy = kind === "charge";
+    tone(heavy ? 420 : kind === "drop" ? 205 : 302, heavy ? 0.25 : 0.12, { at,
+      endFrequency: heavy ? 70 : 123, volume: heavy ? 0.067 : 0.034, type: "sawtooth" });
+    if (heavy) expeditionNoise(at, 0.14, 0.051, 1700);
+  }
+}
+
+function updateExpeditionAmbience() {
+  if (audioContext?.state !== "running" || !state.running || document.hidden) return;
+  if (!state.roof?.departure && (state.expedition?.kind !== "flight" || state.expedition.crash?.struck)) return;
+  const now = audioContext.currentTime;
+  if (now < rotorAt) return;
+  const damaged = player.hp < 50;
+  const at = now + 0.008;
+  expeditionNoise(at, 0.136, damaged ? 0.067 : 0.046, damaged ? 540 : 390);
+  tone(damaged ? 83 : 102, 0.109, { at, type: "sine", endFrequency: 56, volume: 0.030 });
+  rotorAt = now + (damaged ? 0.139 + (Math.sin(now * 12) + 1) * 0.012 : 0.110);
 }
 
 function playHoundBacking(score, phrase, tick, at, root) {
@@ -474,7 +773,7 @@ function houndTiming(boss, now) {
   const phrase = Math.floor(step / HOUND_PHRASE_STEPS);
   const pattern = HOUND_LINES[((phrase % HOUND_LINES.length) + HOUND_LINES.length) % HOUND_LINES.length][2];
   const last = pattern.at(-1)[0];
-  const answering = step >= 0 && phase >= HOUND_ANSWER_STEP - HOUND_RING_LEAD / boss.score.stepMs &&
+  const answering = step >= 0 && phase >= HOUND_ANSWER_STEP - HOUND_RESPONSE_LEAD / boss.score.stepMs &&
     phase <= HOUND_ANSWER_STEP + last + 1.8;
   return { step, answering, call: step >= 0 && phase <= last + 1.7 };
 }
@@ -550,8 +849,13 @@ function flightTiles(distance, speed, span, draw) {
 }
 
 function flightTerrainRoute(worldX, pace, seed) {
-  const meters = (worldX - W * 0.46) / pace + (seed - 68) * 2;
-  return flightRoute(Math.max(0, meters / 130));
+  const second = (worldX - W * 0.46) / (pace * 130);
+  return flightRoute(Math.max(0, second + (seed - 68) * 0.076));
+}
+
+function flightDistrictMix(worldX, pace) {
+  const second = (worldX - W * 0.46) / (pace * 130);
+  return smooth01((second - 19) / 13);
 }
 
 function flightSkyInk(distance, band) {
@@ -572,15 +876,20 @@ function flightSkyInk(distance, band) {
 function drawDistrict(distance) {
   const road = 500;
   const pace = 0.81;
-  const end = W * 0.46 + (FLIGHT_ROUTES[2].at * 130 - distance) * pace;
+  const end = W * 0.46 + (32 * 130 - distance) * pace;
   const edge = clamp(end + 24, 0, W);
   flightTiles(distance, pace, 133, (x, seed, worldX) => {
     const index = flightTerrainRoute(worldX, pace, seed);
-    if (index >= 2 || x > edge + 24) return;
+    const rural = flightDistrictMix(worldX, pace);
+    if (rural > 0.99) return;
+    if (seed % 89 < rural * 117) {
+      if (seed % 3 === 0) drawSuburbanLot(x, road, seed);
+      return;
+    }
     const industry = index === 1;
     const route = FLIGHT_ROUTES[index];
     const w = 56 + seed % 42;
-    const y = road - (industry ? 48 : 67) - seed % (industry ? 44 : 112);
+    const y = road - ((industry ? 48 : 67) + seed % (industry ? 44 : 112)) * (1 - 0.6 * rural);
     volcanoBlock("#202232", x, y, w, road - y);
     volcanoBlock("#373647", x + 3, y + 8, w - 24, road - y - 9);
     volcanoBlock("#525166", x - 4, y - 3, w + 8, 4);
@@ -630,32 +939,68 @@ function drawDistrict(distance) {
   ctx.restore();
 }
 
+function drawSuburbanLot(x, road, seed) {
+  volcanoShape("#262e39", [[-5, 0], [8, -20], [48, -20], [63, 0]], x, road - 23);
+  volcanoBlock("#3f424b", x, road - 27, 56, 27);
+  volcanoBlock("#6c6269", x + 7, road - 23, 39, 3);
+  volcanoBlock("#dcad84", x + 10, road - 18, 8, 6);
+  volcanoBlock("#b68e78", x + 37, road - 18, 8, 6);
+  volcanoBlock("#695963", x + 24, road - 15, 11, 15);
+  for (let i = 0; i < 4; i++) {
+    volcanoBlock("#2d4144", x + 69 + i * 11, road - 12 - (seed + i * 5) % 8, 8, 26);
+    volcanoBlock("#687265", x + 69 + i * 11, road - 7, 7, 2);
+  }
+}
+
 function drawForestLimits(distance, foreground = false) {
-  const pace = foreground ? 1.09 : 0.56;
-  const span = foreground ? 108 : 71;
-  const boundary = W * 0.46 + (FLIGHT_ROUTES[2].at * 130 - distance) * pace;
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(Math.max(0, boundary - 18), 0, Math.max(0, W - boundary + 18), H);
-  ctx.clip();
-  flightTiles(distance, pace, 248, (x, seed) => {
+  const pace = foreground ? 1.32 : 0.67;
+  const span = foreground ? 128 : 76;
+  flightTiles(distance, pace, 248, (x, seed, worldX) => {
+    const rural = flightDistrictMix(worldX, pace);
+    if (rural < 0.08) return;
     const height = 11 + seed % 16;
-    const y = H - (foreground ? 8 : 45);
+    const y = H + 10 - (foreground ? 27 : 52) * rural;
     volcanoShape(foreground ? "#243139" : "#36474b", [[-10, y + height], [19, y + height * 0.45], [59, y],
       [113, y + 5], [162, y + 1], [214, y + 11], [260, y + height], [260, H + 32], [-10, H + 32]], x);
   });
-  ctx.restore();
   flightTiles(distance, pace, span, (x, seed, worldX) => {
     const index = flightTerrainRoute(worldX, pace, seed);
-    if (index < 2 || index === 3 && seed % 3 === 0 || index === 4 && seed % 3 !== 0) return;
-    const scale = (foreground ? 0.91 : 0.66) + seed % 20 / 110;
-    const floor = (foreground ? H + 31 : H - 31) - seed % (index === 2 ? 27 : 16);
+    const rural = flightDistrictMix(worldX, pace);
+    if (rural < 0.25 && foreground && seed % 5 === 0) {
+      const base = H + 7;
+      volcanoBlock("#202331", x, base - 75, 4, 75);
+      volcanoBlock("#474557", x + 4, base - 75, 20, 3);
+      volcanoBlock("#f2c583", x + 17, base - 72, 10, 4);
+      volcanoBlock("rgba(240,190,126,.19)", x + 12, base - 69, 20, 6);
+    }
+    if (rural * 120 < seed % 97 || index === 3 && seed % 3 === 0 || index === 4 && seed % 3 !== 0) return;
+    const scale = (foreground ? 1.24 : 0.77) + seed % 20 / 130;
+    const floor = (foreground ? H + 34 : H - 21) - seed % (index === 2 ? 32 : 16);
     ctx.save();
     ctx.translate(Math.round(x), Math.round(floor));
     ctx.scale(scale * SCENERY_PIXEL, scale * SCENERY_PIXEL);
     paintParkTree(ctx, 0, 0, 1, !foreground);
     ctx.restore();
   });
+}
+
+function drawFlightClouds(distance) {
+  for (const [layer, speed, span] of [[0, 0.035, 275], [1, 0.11, 330]]) {
+    flightTiles(distance, speed, span, (x, seed) => {
+      const y = 52 + seed % (layer ? 211 : 166);
+      const w = 115 + seed % 71;
+      const t = layer ? 4 : 3;
+      const step = (value) => Math.round(value / t) * t;
+      x = step(x);
+      volcanoShape(layer ? "#494257" : "#4d4765", [[0, 5], [21, 5], [21, -1], [51, -1], [51, -9], [80, -9],
+        [80, -15], [105, -15], [105, -8], [w - 12, -8], [w - 12, -2], [w + 10, -2],
+        [w + 10, 5], [w + 38, 5], [w + 38, 10], [w + 9, 10], [w + 9, 16], [27, 16], [27, 12], [0, 12]], x, y);
+      volcanoBlock(layer ? "#6b5569" : "#71637e", x + 52, y - 9, 48, 3);
+      volcanoBlock(layer ? "#64526a" : "#665975", x + 33, y - 2, w * 0.65, 4);
+      volcanoBlock(layer ? "#564861" : "#5c5271", x + 15, y + 6, w + 12, 3);
+      volcanoBlock(layer ? "#443a54" : "#4b4665", x - 24, y + 20, w * 0.57, 2);
+    });
+  }
 }
 
 function volcanoVista(distance) {
@@ -667,15 +1012,65 @@ function volcanoVista(distance) {
   return { x, y, scale, mouthY: y - 24 * scale, sniperX: x + 58 * scale, sniperY: y - 19 * scale - 12 };
 }
 
+const SAMURAI_INK = {
+  s: "#302b3e", m: "#4b5364", h: "#7a8a91", p: "#b1bcad", g: "#93e6d9", r: "#783b52",
+  o: "#bb6b63", a: "#ebb787", k: "#252936",
+};
+const SAMURAI_ROWS = [
+  "..##............##......",
+  "..#a#..........#a#......",
+  "...#a#..####..#aa#......",
+  "....#a##mmmm##aa#.......",
+  ".....##mhhhmm###........",
+  "....#mhmmhhmmmms#.......",
+  "...#hmmhmmmmmmms##......",
+  "...#mmmmms#####mss#.....",
+  "...#mms##gggghp#ss#.....",
+  "...#ms#kmmkgggk#s#......",
+  "....#s#kphhmmm#k#.......",
+  "...#sr##mmhmp#k#........",
+  "..#srroo#mmk##..........",
+  ".#mrrorss###s###........",
+  "#hrrrssmhhm#mhhs###.....",
+  "#mrrsmm#hmmhhhpmkk###...",
+  "#srsmh#hmphhhmpkmhpk####",
+  "#ssmhh#mmmhpkmmkhmmhpmg#",
+  ".#smhm#hmksmsmmk########",
+  "..#smms#sr##sks#........",
+  "...#srsr####sr#.........",
+  "....##########..........",
+];
+let samuraiArt;
+
+function drawSniperSamurai(x, y, facing, recoil = false, size = 1) {
+  const sprite = samuraiArt ??= pixelSprite(SAMURAI_INK, { aim: SAMURAI_ROWS });
+  ctx.save();
+  ctx.translate(Math.round(x - (recoil ? facing * 4 : 0)), Math.round(y));
+  ctx.scale(size, size);
+  drawPixelSprite(sprite, "aim", -sprite.w / 2, -40, facing < 0);
+  ctx.restore();
+}
+
 function drawCrater(distance) {
   const { x, y, scale, sniperX, sniperY } = volcanoVista(distance);
   ctx.save();
   ctx.translate(Math.round(x), Math.round(y));
   ctx.scale(scale, scale);
-  volcanoShape("#302938", [[-320, 204], [-186, 120], [-121, 57], [-64, -28], [-45, -35], [35, -35], [57, -23],
-    [107, 57], [183, 135], [300, 204]]);
-  volcanoShape("#503644", [[-261, 176], [-133, 87], [-77, 12], [-52, -26], [-26, -30], [-22, -9], [-55, 43],
-    [-79, 56], [-128, 128], [-164, 146]]);
+  volcanoShape("#302938", [[-324, 204], [-278, 178], [-260, 164], [-217, 153], [-186, 120], [-153, 94],
+    [-121, 57], [-96, 33], [-94, 21], [-64, -28], [-45, -35], [35, -35], [57, -23],
+    [72, 0], [87, 10], [108, 57], [151, 92], [182, 136], [229, 153], [262, 177], [300, 204]]);
+  volcanoShape("#503644", [[-269, 176], [-227, 151], [-190, 130], [-156, 95], [-133, 87], [-102, 43],
+    [-77, 12], [-52, -26], [-26, -30], [-22, -9], [-55, 43], [-79, 56], [-99, 87], [-128, 128], [-174, 151]]);
+  volcanoShape("#422f3d", [[-114, 132], [-68, 87], [-49, 72], [-41, 48], [-21, 28], [0, -6], [18, 5],
+    [10, 28], [-7, 42], [-22, 79], [-53, 105], [-68, 127]]);
+  volcanoShape("#412d3c", [[30, -14], [59, -17], [77, 10], [87, 15], [111, 58], [149, 95], [176, 135],
+    [147, 131], [119, 111], [105, 78], [67, 55], [51, 24]]);
+  for (const [px, py, w] of [[-98, 38, 21], [-146, 97, 30], [-124, 112, 38], [-211, 151, 45],
+    [-71, 66, 23], [-170, 144, 52], [-101, 135, 32], [72, 39, 20], [91, 73, 24], [123, 108, 35], [165, 139, 34]]) {
+    volcanoBlock("#6b4850", px, py, w, 2);
+    volcanoBlock("#3b2b38", px + 6, py + 2, w - 4, 4);
+    volcanoBlock("#64424a", px + w * 0.51, py + 6, w * 0.46, 2);
+  }
   volcanoShape("#784a49", [[-42, -31], [29, -31], [48, -22], [28, -10], [-31, -10], [-52, -20]]);
   volcanoShape("#331f2f", [[-34, -29], [29, -29], [40, -22], [25, -16], [-35, -16], [-44, -22]]);
   volcanoBlock("#f07759", -32, -19, 53, 5);
@@ -686,7 +1081,11 @@ function drawCrater(distance) {
     [-12, 42], [-3, 26], [-15, 8]]);
   for (let i = 0; i < 13; i++) {
     const rise = (distance * 0.21 + i * 18) % 183;
-    volcanoBlock(i % 3 ? "#875763" : "#bd7672", -12 - rise * 0.47, -38 - rise, 6 + rise * 0.18, 3 + rise * 0.04);
+    const sx = -12 - rise * 0.47;
+    const sy = -38 - rise;
+    const sw = 6 + rise * 0.18;
+    volcanoBlock(i % 3 ? "#664959" : "#8c5c65", sx - 4, sy + 3, sw + 7, 3 + rise * 0.04);
+    volcanoBlock(i % 3 ? "#875763" : "#b77a76", sx, sy, sw - 1, 3 + rise * 0.025);
   }
   ctx.restore();
   volcanoBlock("#524757", sniperX - 20, sniperY + 9, 40, 4);
@@ -707,11 +1106,7 @@ function drawFlightLandscape(distance) {
     const x = ((i * 97 - distance * 0.008) % W + W) % W;
     volcanoBlock(i % 5 === 0 ? "#dfc1af" : "#877d9b", x, 47 + (i * 63 % 129), i % 5 ? 2 : 3, 2);
   }
-  for (let i = 0; i < 8; i++) {
-    const x = ((i * 162 - distance * 0.045) % 1260 + 1260) % 1260 - 165;
-    volcanoBlock("#817690", x, 121 + (i * 43 % 126), 29 + i % 4 * 19, 3);
-    volcanoBlock("#62566f", x - 23, 126 + (i * 43 % 126), 87, 5);
-  }
+  drawFlightClouds(distance);
   for (const [layer, pace, span] of [[0, 0.24, 156], [1, 0.53, 128]]) {
     const ground = H * (layer ? 0.875 : 0.756);
     flightTiles(distance, pace, span, (x, s, worldX) => {
@@ -719,8 +1114,9 @@ function drawFlightLandscape(distance) {
       const route = FLIGHT_ROUTES[index];
       const ink = layer ? route.near : route.far;
       volcanoBlock(ink, x, ground, span + 1, H - ground + 1);
-      if (index <= 1) {
-        const height = 45 + s * (layer ? 0.93 : 0.61);
+      const rural = flightDistrictMix(worldX, pace);
+      if (index <= 2 && s % 89 > rural * 89) {
+        const height = (45 + s * (layer ? 0.93 : 0.61)) * (1 - rural * 0.57);
         const width = index === 0 ? 50 + s % 56 : 80 + s % 24;
         volcanoBlock(ink, x, ground - height, width, height + 1);
         volcanoBlock(ink, x + width * 0.27, ground - height - (index ? 55 : 11), index ? 12 : width / 2, index ? 61 : 18);
@@ -745,7 +1141,6 @@ function drawFlightLandscape(distance) {
   drawDistrict(distance);
   if (distance > 42 * 130) drawCrater(distance);
   drawForestLimits(distance);
-  drawForestLimits(distance, true);
 }
 
 const SPEEDER_INK = {
@@ -880,8 +1275,6 @@ function drawCraterEntry(camera, time) {
 }
 
 function drawFlight(scene) {
-  const index = flightRoute(scene.elapsed);
-  const route = FLIGHT_ROUTES[index];
   const distance = (scene.crash?.at ?? scene.elapsed) * 130;
   const launch = scene.launch ? smooth01(scene.elapsed / 1.55) : 1;
   const age = scene.crash ? scene.elapsed - scene.crash.at : 0;
@@ -911,8 +1304,12 @@ function drawFlight(scene) {
     if (camera.down < 0.99) drawFlightCraft(scene, x, y, 0.60, crashed);
     if (!crashed) {
       const { sniperX, sniperY } = camera.vista;
-      volcanoBlock("#121923", sniperX - 10, sniperY - 5, 8, 8);
-      volcanoBlock("#ff8b67", sniperX - 12, sniperY - 3, 5, 2);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(sniperX - 23, sniperY - 17, 40, 25);
+      ctx.clip();
+      drawSniperSamurai(sniperX - 3, sniperY - 5, -1, false, 0.43);
+      ctx.restore();
       ctx.strokeStyle = "rgba(255,157,122,.73)";
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -924,19 +1321,13 @@ function drawFlight(scene) {
       volcanoBlock("#ffb776", sniperX - 16, sniperY - 3, 11, 6);
     }
   }
+  if (!camera && !scene.launch) drawForestLimits(distance, true);
   ctx.restore();
   if (camera && crashed) {
     drawCraterEntry(camera, scene.elapsed);
     const chute = craterParachute(scene.crash, age);
     const open = smooth01((age - CRATER_SHOT_TIME - 0.27) / 0.71);
     drawParachute(chute.x, chute.y, scene.elapsed, open, 0, 1);
-  }
-  const labelAge = scene.elapsed - route.at;
-  if (labelAge < 3.2 && !scene.crash) {
-    ctx.save();
-    ctx.globalAlpha = Math.min(1, (3.2 - labelAge) / 0.6);
-    volcanoText(route.name.toUpperCase(), W / 2, 85, 17);
-    ctx.restore();
   }
 }
 
@@ -971,13 +1362,40 @@ function drawLavaFall(center, width, depth, time, bright = false) {
   }
 }
 
+let magmaRelief;
+
+function makeMagmaRelief(near) {
+  const tile = document.createElement("canvas");
+  tile.width = Math.ceil(W / SCENERY_PIXEL);
+  tile.height = Math.ceil(H / SCENERY_PIXEL);
+  const paint = tile.getContext("2d");
+  const next = sceneryRandom(near ? 6209 : 1986);
+  const primary = near ? "#402d3c" : "#342a3b";
+  const light = near ? "#694048" : "#4c3345";
+  for (let i = 0; i < (near ? 17 : 27); i++) {
+    const x = Math.floor(next() * tile.width);
+    const y = Math.floor(next() * tile.height);
+    const height = 8 + Math.floor(next() * (near ? 25 : 16));
+    const width = 8 + Math.floor(next() * 20);
+    for (let dy = 0; dy < height; dy++) {
+      const step = Math.floor(dy / (near ? 3 : 2));
+      const span = Math.max(2, width - step);
+      const row = (y + dy) % tile.height;
+      sceneryRect(paint, primary, x + step, row, span, 1);
+      if (dy % 4 !== 3) sceneryRect(paint, light, x + step, row, dy % 4 ? 1 : Math.max(2, span / 3), 1);
+    }
+  }
+  return tile;
+}
+
 function drawMagmaWalls(depth, time = 0) {
   volcanoBlock("#282232", 0, 0, W, H);
-  for (let i = 0; i < 14; i++) {
-    const x = 130 + (i * 73 % 705);
-    const y = ((i * 97 - depth * 0.31) % 540 + 540) % 540;
-    volcanoBlock("#422c3a", x, y, 23 + i * 3, 10);
-    volcanoBlock("#352936", x + 7, y + 10, 52 + i * 3, 12);
+  if (!magmaRelief) magmaRelief = [makeMagmaRelief(false), makeMagmaRelief(true)];
+  for (const [i, layer] of magmaRelief.entries()) {
+    const height = layer.height * SCENERY_PIXEL;
+    const y = (depth * (i ? 0.58 : 0.25)) % height;
+    ctx.drawImage(layer, 0, -Math.round(y), W, height);
+    ctx.drawImage(layer, 0, height - Math.round(y), W, height);
   }
   drawLavaFall(W * 0.33, 75, depth, time);
   drawLavaFall(W * 0.66, 116, depth + 94, time * 0.84, true);
@@ -987,7 +1405,7 @@ function drawMagmaWalls(depth, time = 0) {
   for (let i = -1; i < H / 52 + 1; i++) {
     const y = i * 52 - track;
     const seed = (((row + i) * 79 + 1130) % 91 + 91) % 91;
-    const inset = 122 + seed % 42;
+    const inset = 112 + seed % 51;
     const edge = W - inset;
     volcanoBlock("#4c3746", 0, y, inset, 52);
     volcanoBlock("#4c3746", edge, y, inset, 52);
@@ -995,6 +1413,10 @@ function drawMagmaWalls(depth, time = 0) {
     volcanoBlock("#6b3b44", edge, y + 3, inset, 4);
     volcanoBlock("#51333e", 25 + seed, y + 12, 61, 31);
     volcanoBlock("#51333e", edge + 14 + seed * 0.4, y + 12, 57, 31);
+    volcanoBlock("#392838", inset - 16, y + 11, 16, 36);
+    volcanoBlock("#664450", inset - 10, y + 5, 6, 14);
+    volcanoBlock("#322735", edge, y + 24, 13, 27);
+    volcanoBlock("#775054", edge + 7, y + 21, 13, 4);
     volcanoBlock("#af5149", inset - 8, y + 7, 4, 25);
     volcanoBlock("#92534e", edge + 3, y + 18, 5, 27);
     for (let chip = 0; chip < 5; chip++) {
@@ -1032,6 +1454,60 @@ function drawLaserSectors(scene) {
   }
 }
 
+function drawLaserMill(scene, hazard, distance) {
+  const { x } = hazard;
+  const y = scene.y + distance;
+  const disabled = scene.elapsed < hazard.disabledUntil;
+  const armor = disabled ? "#594052" : "#7f535c";
+  const motor = hazard.gap * W;
+  const safe = MILL_RADIUS - 12;
+  for (const [left, right] of [[W * 0.18, x - safe], [x + safe, W * 0.82]]) {
+    volcanoBlock("#312a3b", left, y - 70, right - left, 140);
+    volcanoBlock(armor, left, y - 70, right - left, 5);
+    volcanoBlock(armor, left, y + 65, right - left, 5);
+    for (let dx = left + 6; dx < right - 4; dx += 14) {
+      volcanoBlock(disabled ? "#57465c" : "#c18474", dx, y - 4, 9, 8);
+    }
+  }
+  for (const [ax, end] of millSpokes(hazard, distance)) {
+    const ay = scene.y + end;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(ax, ay);
+    ctx.strokeStyle = "#28253a";
+    ctx.lineWidth = 19;
+    ctx.stroke();
+    ctx.strokeStyle = disabled ? LASER_INK.dead : LASER_INK.on;
+    ctx.lineWidth = 9;
+    ctx.stroke();
+    if (!disabled) {
+      ctx.strokeStyle = LASER_INK.core;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+    volcanoBlock("#332d41", ax - 8, ay - 8, 16, 16);
+    volcanoBlock(disabled ? LASER_INK.dead : LASER_INK.ready, ax - 4, ay - 4, 8, 8);
+  }
+  volcanoShape("#302b3e", [[-20, -12], [-12, -20], [12, -20], [20, -12], [20, 12], [12, 20], [-12, 20], [-20, 12]], x, y);
+  volcanoBlock("#8a747d", x - 11, y - 11, 22, 22);
+  volcanoBlock(disabled ? "#523f53" : "#f3b4e1", x - 7, y - 7, 14, 14);
+  drawLaserSwitch(motor, y, disabled);
+}
+
+function drawLaserSwitch(x, y, disabled) {
+  volcanoBlock("#212936", x - 12, y - 13, 24, 26);
+  volcanoBlock("#537177", x - 8, y - 10, 16, 20);
+  volcanoBlock(disabled ? "#546371" : "#99e1c4", x - 6, y - 4, 12, 8);
+}
+
+function drawExpeditionKit(x, y) {
+  volcanoBlock("rgba(159,247,209,.30)", x - 18, y - 14, 36, 30);
+  volcanoBlock("#203c41", x - 12, y - 8, 24, 17);
+  volcanoBlock("#5ac0a6", x - 11, y - 8, 22, 4);
+  volcanoBlock("#dbf4ba", x - 9, y - 2, 17, 3);
+  volcanoBlock("#dbf4ba", x - 2, y - 5, 3, 11);
+}
+
 function drawDescent(scene) {
   const visualTime = (scene.visualOffset ?? 0) + scene.elapsed;
   drawMagmaWalls(scene.depth, visualTime);
@@ -1039,11 +1515,11 @@ function drawDescent(scene) {
     const progress = descentLanding(scene);
     ctx.save();
     ctx.translate(0, Math.round((1 - progress) * H));
-    drawVolcanoRoom(false, 0, visualTime);
+    drawVolcanoRoom(false, 0, visualTime, true);
     drawHound(scene.landing.boss, scene.landing.boss.startedAt);
     ctx.restore();
-    drawParachute(scene.x, scene.y, visualTime, 1 - smooth01((progress - 0.46) / 0.46), 0, progress > 0.94 ? 1 : scene.aim,
-      0.62 + 0.38 * progress, progress < 0.99 ? "air" : "idle");
+    drawParachute(scene.x, scene.y, visualTime, 1 - smooth01((progress - 0.46) / 0.46), 0, progress > 0.9 ? 1 : scene.aim,
+      progress < 0.98 ? "air" : "idle");
     return;
   }
   drawLaserSectors(scene);
@@ -1051,6 +1527,10 @@ function drawDescent(scene) {
     const distance = hazard.z - scene.depth;
     const { x } = hazard;
     const y = scene.y + distance;
+    if (hazard.kind === "mill") {
+      if (y + MILL_RADIUS > 0 && y - MILL_RADIUS < H) drawLaserMill(scene, hazard, distance);
+      continue;
+    }
     if (y < -28 || y > H + 32) continue;
     if (hazard.kind === "ledge") {
       const w = hazard.gap * W;
@@ -1059,16 +1539,20 @@ function drawDescent(scene) {
       volcanoBlock("#cd775d", x - w / 2 + 5, y - 12, w - 10, 3);
       for (let i = 0; i < 9; i++) volcanoBlock("#875051", x - w / 2 + 6 + i * (w - 12) / 9, y - 7 + i % 5 * 4, 11, 3);
     } else if (hazard.kind === "gun") {
-      const open = hazard.shotAt !== -1 && scene.elapsed < hazard.shotAt + 0.42;
+      const open = !hazard.blocked && hazard.shotAt !== -1 && scene.elapsed < hazard.shotAt + 0.42;
       const locked = !hazard.fired && scene.elapsed >= hazard.shotAt - SNIPER_LOCK;
       const left = hazard.x < W / 2;
-      volcanoBlock("#81707b", x - 46, y - 23, 92, 48);
-      volcanoBlock("#1b202e", x - 40, y - 17, 80, 36);
-      volcanoBlock("#48566a", x - 43, y + 13, 86, 8);
+      volcanoBlock("#745f67", x - 52, y - 33, 104, 64);
+      volcanoBlock("#1b202e", x - 45, y - 27, 90, 51);
+      volcanoBlock("#997a74", x - 51, y - 33, 102, 4);
       if (open) {
-        volcanoBlock("#273146", x - 22, y - 13, 25, 26);
-        volcanoBlock("#97c7be", x + (left ? -1 : -21), y - 9, 8, 3);
-        volcanoBlock("#ab9987", x + (left ? -10 : -37), y - 2, 45, 5);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x - 47, y - 33, 94, 58);
+        ctx.clip();
+        drawSniperSamurai(x + (left ? -8 : 8), y - 9, left ? 1 : -1, !!hazard.fired);
+        ctx.restore();
+        volcanoBlock("#b19083", x + (left ? 16 : -37), y - 3, 21, 4);
         volcanoBlock(hazard.fired ? "#ffd491" : locked ? "#ff725d" : "#f1a08a", sniperMuzzle(hazard) - 4, y - 3, 8, 6);
         if (!hazard.fired) {
           ctx.beginPath();
@@ -1080,35 +1564,54 @@ function drawDescent(scene) {
           volcanoBlock(locked ? "#ff7866" : "#ffd6a2", hazard.aimX - 10, scene.y - 1, 21, 2);
         }
       } else {
-        for (let i = 0; i < 5; i++) volcanoBlock("#4e5161", x - 35, y - 13 + i * 6, 70, 3);
+        for (let i = 0; i < 8; i++) volcanoBlock("#4e5161", x - 40, y - 22 + i * 6, 80, 3);
+        if (hazard.blocked) volcanoBlock("#86d3b6", x - 8, y - 4, 16, 4);
       }
+      volcanoBlock("#48566a", x - 50, y + 19, 100, 8);
     } else {
       const [left, right] = descentGap(hazard, distance);
-      const active = distance <= 12 && distance >= -23;
-      if (!active && (distance < 12 || distance > 243)) continue;
-      const sweep = hazard.kind === "sweep";
+      const disabled = scene.elapsed < hazard.disabledUntil;
+      const active = !disabled && distance <= 12 && distance >= -23;
+      if (distance < -55 || distance > 243) continue;
       for (const [from, to] of [[W * 0.18, left], [right, W * 0.82]]) {
         if (to <= from) continue;
         if (active) {
-          volcanoBlock(sweep ? "#6561b6" : "#ae374e", from, y - 7, to - from, 14);
-          volcanoBlock(sweep ? "#d7d4ff" : "#ffe1bf", from, y - 2, to - from, 4);
-        } else {
+          volcanoBlock("#28253a", from, y - 9, to - from, 18);
+          volcanoBlock(LASER_INK.on, from, y - 5, to - from, 10);
+          volcanoBlock(LASER_INK.core, from, y - 1, to - from, 3);
+        } else if (!disabled && distance > 12) {
           for (let px = from; px < to; px += 17) {
-            volcanoBlock(sweep ? "#b3a5ef" : "#f6a58c", px, y - 1, Math.min(7, to - px), 2);
+            volcanoBlock(LASER_INK.ready, px, y - 1, Math.min(7, to - px), 2);
           }
         }
       }
       for (const edge of [W * 0.18, W * 0.82]) {
         volcanoBlock("#313447", edge - 10, y - 13, 20, 26);
-        volcanoBlock(sweep ? "#b3a5ef" : "#ffad94", edge - 4, y - 6, 8, 12);
+        volcanoBlock(disabled ? LASER_INK.dead : LASER_INK.ready, edge - 4, y - 6, 8, 12);
       }
+      drawLaserSwitch(hazard.x, y, disabled);
     }
   }
+  for (const kit of scene.medkits) {
+    if (!kit.used) {
+      const y = scene.y + kit.z - scene.depth;
+      if (y > -18 && y < H + 18) drawExpeditionKit(kit.x, y);
+    }
+  }
+  const action = scene.elapsed < scene.actionUntil ? scene.action : null;
+  const pose = action === "shot" ? "fire" : action === "hat" ? "throw" : "air";
+  const age = (scene.elapsed - scene.actionAt) * 1000;
   drawParachute(scene.x, scene.y, visualTime, scene.entered ? 1 : smooth01(scene.elapsed / 0.62),
-    scene.vx, scene.aim, 0.62, "air", scene.elapsed - scene.hitAt < 0.18);
+    scene.vx, action ? scene.actionFacing : scene.aim, pose, scene.elapsed - scene.hitAt < 0.18, !scene.hat,
+    action === "tail" ? age : null);
+  if (action === "shot" && age < 145) {
+    drawRevolver(scene.x + scene.actionFacing * 18, scene.y - BEAVER_STANDING.h / 2 + 46,
+      scene.actionFacing, scene.shotAngle, age);
+  }
+  if (scene.hat) drawFlyingHat(scene.hat, visualTime * 1000);
 }
 
-function drawParachute(x, y, elapsed, open, vx, aim, scale = 0.62, pose = "air", hurt = false) {
+function drawParachute(x, y, elapsed, open, vx, aim, pose = "air", hurt = false, hatOn = true, tailAge = null) {
   const sway = reducedMotionQuery?.matches ? 0 : Math.round(Math.sin(elapsed * 4) * open * 3);
   const canopy = x - Math.round(vx * 0.09);
   const attach = y - 55 + sway;
@@ -1130,20 +1633,24 @@ function drawParachute(x, y, elapsed, open, vx, aim, scale = 0.62, pose = "air",
     [41, -21], [50, -12], [50, 0], [31, 0], [19, -4], [-19, -4], [-31, 0]], canopy, attach - 15, open);
   volcanoBlock("#ffb17a", canopy - 17 * open, attach - 43 * open, 34 * open, 23 * open);
   ctx.restore();
-  ctx.translate(Math.round(x), Math.round(y + sway));
-  ctx.scale(scale, scale);
   const w = BEAVER_STANDING.w;
   const h = BEAVER_STANDING.h;
-  drawBeaver({ x: -w / 2, y: -h / 2, w, h, facing: aim }, pose, true);
+  const actor = { x: Math.round(x - w / 2), y: Math.round(y - h / 2), w, h, facing: aim };
+  if (tailAge !== null) {
+    const attack = { direction: aim, age: tailAge * TAIL_ATTACK_DURATION / (DIVE_TAIL * 1000), duration: TAIL_ATTACK_DURATION };
+    const strike = tailStrike(actor, attack, false);
+    drawBeaverTailAttack(actor, attack, hatOn, false, { ...strike, reach: strike.reach * 0.57 });
+  } else drawBeaver(actor, pose, hatOn);
   ctx.restore();
 }
 
-function drawVolcanoRoom(base = false, open = 0, elapsed = 0) {
-  drawMagmaWalls(0, elapsed);
-  volcanoBlock(base ? "#322735" : "rgba(37,27,42,.62)", 132, 0, W - 264, DIRECTOR_FLOOR);
+function drawVolcanoRoom(base = false, open = 0, elapsed = 0, sharedBackdrop = false) {
+  if (!sharedBackdrop) drawMagmaWalls(base ? 0 : DIVE_LENGTH, elapsed);
+  const archShade = ctx.createLinearGradient(0, 0, 0, 208);
+  archShade.addColorStop(0, "rgba(37,27,42,0)");
+  archShade.addColorStop(1, "rgba(37,27,42,.62)");
+  volcanoBlock(base ? "#322735" : archShade, 132, 0, W - 264, DIRECTOR_FLOOR);
   if (!base) {
-    drawLavaFall(W * 0.36, 104, 0, elapsed, true);
-    drawLavaFall(W * 0.72, 39, 37, elapsed);
     volcanoBlock("#683640", 259, DIRECTOR_FLOOR - 23, 181, 23);
     volcanoBlock("#dd6650", 276, DIRECTOR_FLOOR - 21, 148, 6);
     volcanoBlock("#ffbe6c", 318, DIRECTOR_FLOOR - 20, 71, 3);
@@ -1152,6 +1659,26 @@ function drawVolcanoRoom(base = false, open = 0, elapsed = 0) {
     volcanoBlock("#40303e", x, 0, 2, DIRECTOR_FLOOR);
     volcanoBlock("#684451", x, 91, 6, 116);
     if (x % 3 === 1) volcanoBlock(base ? "#8de1d6" : "#f59465", x + 10, 125, 3, 20);
+  }
+  if (base) {
+    const windows = [[205, 143, 102, 151], [651, 143, 98, 151]];
+    for (const [x, y, w, h] of windows) {
+      volcanoBlock("#685561", x - 4, y - 4, w + 8, h + 8);
+      volcanoBlock("#342638", x, y, w, h);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x + 4, y + 4, w - 8, h - 8);
+      ctx.clip();
+      drawLavaFall(x + w * 0.63, 24, x % 38, elapsed * 0.68);
+      ctx.restore();
+      for (let seam = y + 18; seam < y + h; seam += 26) volcanoBlock("#413443", x + 4, seam, w - 8, 3);
+      volcanoBlock("#a78979", x, y + h - 4, w, 4);
+    }
+    for (const [x, w] of [[145, 95], [278, 411], [708, 108]]) {
+      volcanoBlock("#776877", x, 114, w, 4);
+      volcanoBlock("#554857", x, 118, w, 8);
+      volcanoBlock("#80616a", x, 336, w, 6);
+    }
   }
   volcanoBlock("#171823", 0, DIRECTOR_FLOOR, W, H - DIRECTOR_FLOOR);
   volcanoBlock("#76606c", 0, DIRECTOR_FLOOR, W, 4);
@@ -1165,6 +1692,14 @@ function drawVolcanoRoom(base = false, open = 0, elapsed = 0) {
     for (let i = 0; i < 5; i++) {
       volcanoBlock(i % 2 ? "#b77767" : "#75b5a9", 354 + i * 60, 161, 41, 5);
       volcanoBlock("#3a545b", 354 + i * 60, 177, 41, 22);
+      for (let row = 182; row < 198; row += 4) {
+        volcanoBlock(i % 2 ? "#ac7067" : "#6fa799", 358 + i * 60, row, 12 + (row * i) % 22, 2);
+      }
+    }
+    for (let x = 14; x < W; x += 83) {
+      volcanoBlock("#302d3e", x, DIRECTOR_FLOOR + 14, 67, 8);
+      volcanoBlock("#5e4d59", x + 5, DIRECTOR_FLOOR + 15, 54, 2);
+      volcanoBlock("#3e3a4b", x + 40, DIRECTOR_FLOOR + 32, 4, 51);
     }
   }
 }
@@ -1181,18 +1716,6 @@ function drawVolcanoDoor(x, width, open) {
 
 function drawExpedition() {
   const scene = state.expedition;
-  if (scene.kind === "base") {
-    const progress = scene.boarding ? smooth01((scene.elapsed - scene.boarding.start) / 0.86) : 0;
-    drawVolcanoRoom(true, progress, scene.elapsed);
-    volcanoText("ВНУТРЕННЯЯ БАЗА", W / 2, 113, 19, "#a9e3d5");
-    ctx.save();
-    ctx.globalAlpha = 1 - smooth01((progress - 0.7) / 0.3);
-    const { w, h } = BEAVER_STANDING;
-    drawBeaver({ x: scene.x - w / 2, y: DIRECTOR_FLOOR - h, w, h,
-      facing: scene.vx < -5 ? -1 : 1 }, Math.abs(scene.vx) < 10 ? "idle" : Math.floor(scene.elapsed * 8) % 2 ? "stepA" : "stepB", true);
-    ctx.restore();
-    return;
-  }
   if (scene.kind === "flight") drawFlight(scene);
   else drawDescent(scene);
   for (const { x, y, power, repair, age } of scene.explosions) {
@@ -1205,13 +1728,7 @@ function drawExpedition() {
     volcanoBlock("#fff7c0", x - radius * 0.32, y - radius * 0.24, radius * 0.64, radius * 0.48);
     ctx.restore();
   }
-  for (const { x, y } of scene.repairs) {
-    volcanoBlock("rgba(159,247,209,.30)", x - 18, y - 14, 36, 30);
-    volcanoBlock("#203c41", x - 12, y - 8, 24, 17);
-    volcanoBlock("#5ac0a6", x - 11, y - 8, 22, 4);
-    volcanoBlock("#dbf4ba", x - 9, y - 2, 17, 3);
-    volcanoBlock("#dbf4ba", x - 2, y - 5, 3, 11);
-  }
+  for (const { x, y } of scene.repairs) drawExpeditionKit(x, y);
   for (const shot of scene.bullets) {
     if (shot.kind === "bomb") {
       volcanoBlock("#1c182a", shot.x - 9, shot.y - 7, 18, 14);
@@ -1385,20 +1902,6 @@ function drawHoundHead(head, sprite, x, y, alert, hurt, damage, defeated) {
   if (defeated) volcanoBlock(HOUND_INK.n, left + 52, top + 49, 24, 8);
 }
 
-function drawHoundKey(x, y) {
-  const touch = mobileLandscapeQuery?.matches;
-  const label = touch ? "В такт" : "J";
-  const width = touch ? 48 : 22;
-  const height = 19;
-  volcanoBlock("#25212c", x - width / 2 - 2, y - height / 2 - 2, width + 4, height + 4);
-  volcanoBlock("#f4ecd5", x - width / 2, y - height / 2, width, height);
-  ctx.textAlign = "center";
-  ctx.textBaseline = "alphabetic";
-  ctx.fillStyle = "#282130";
-  ctx.font = `bold ${touch ? 12 : 16}px monospace`;
-  ctx.fillText(label, x, y + 5);
-}
-
 function drawHound(boss, now) {
   const { torso, neck, faces } = houndArt ??= makeHoundArt();
   const fall = state.knockout?.loser === "boss" ? state.knockout.elapsed : boss.exit ? 2360 : 0;
@@ -1411,8 +1914,6 @@ function drawHound(boss, now) {
     const step = (timing.step % boss.score.steps);
     return step >= note.callStep && step < note.callStep + 1.25;
   });
-  const nextNotes = boss.notes.filter((note) => !note.missed && !note.hit &&
-    note.hitAt - now < HOUND_RING_LEAD && note.hitAt >= now - note.window);
   const positions = HOUND_HEADS.map((head, i) => ({
     x: head.x + down * (i - 1) * 36,
     y: head.y - lift + down * (DIRECTOR_FLOOR - head.y - 48) - (cue?.head === i ? 7 : 0),
@@ -1437,25 +1938,5 @@ function drawHound(boss, now) {
     volcanoBlock(HOUND_HEADS[cue.head].ink, x - 92, y + 3, 13, 4);
     volcanoBlock(HOUND_HEADS[cue.head].ink, x - 98, y + 16, 12, 4);
     volcanoBlock(HOUND_HEADS[cue.head].ink, x - 87, y + 27, 8, 3);
-  }
-  // Show the next answer for each head so a double tap cannot stack two rings in the same spot.
-  for (const [i, { x, y }] of positions.entries()) {
-    const note = nextNotes.find((candidate) => candidate.head === i);
-    if (!note) continue;
-    const delta = note.hitAt - now;
-    const ready = Math.abs(delta) <= note.window;
-    const base = mobileLandscapeQuery?.matches ? 25 : 19;
-    const radius = base + 26 * clamp(delta / HOUND_RING_LEAD, 0, 1);
-    ctx.beginPath();
-    ctx.arc(x - 22, y - 4, base, 0, 2 * Math.PI);
-    ctx.strokeStyle = ready ? "#fff4d5" : "#2a2029";
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(x - 22, y - 4, radius, 0, 2 * Math.PI);
-    ctx.strokeStyle = HOUND_HEADS[i].ink;
-    ctx.lineWidth = ready ? 6 : 3;
-    ctx.stroke();
-    if (ready) drawHoundKey(x - 22, y - 4);
   }
 }

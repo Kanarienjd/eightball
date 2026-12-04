@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>Киллер-Бобёр 2</title>
-    <link rel="stylesheet" href="./styles.css?v=0c45a61">
+    <link rel="stylesheet" href="./styles.css?v=volcano-4">
   </head>
   <body>
     <main id="game-root" aria-label="Киллер-Бобёр 2">
@@ -18,8 +18,14 @@
           <span class="screen-reader-copy">Киллер-Бобёр 2</span>
         </h1>
         <button class="start-button" id="newGameButton">Новая игра</button>
+        <button class="stage-button" id="stageSelectButton">Выбор уровня</button>
       </div>
     </section>
+
+    <dialog id="stagePicker" class="stage-picker" aria-labelledby="stagePickerTitle">
+      <header><h2 id="stagePickerTitle">Выбор уровня</h2><button id="stagePickerBack">Назад</button></header>
+      <div id="stageGrid" class="stage-grid"></div>
+    </dialog>
 
     <section class="story-screen is-hidden" id="storyScreen" aria-label="Вступительная катсцена">
       <div class="story-content">
@@ -143,7 +149,7 @@
       </div>
     </dialog>
 
-    <script src="./volcano.js?v=0c45a61"></script>
-    <script src="./game.js?v=0c45a61"></script>
+    <script src="./volcano.js?v=volcano-4"></script>
+    <script src="./game.js?v=volcano-4"></script>
   </body>
 </html>

@@ -167,6 +167,69 @@ button:hover {
   transform: translateY(3px);
 }
 
+.stage-button {
+  min-height: 44px;
+  background: #222638;
+  border: 2px solid #7d686e;
+  color: #ffe4ab;
+}
+
+dialog.stage-picker {
+  width: min(840px, 94vw);
+  max-height: 92dvh;
+  padding: 14px;
+  overflow: auto;
+  color: #fae7ce;
+  background: #202132;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+
+html:has(#stagePicker[open]),
+body:has(#stagePicker[open]) { touch-action: pan-y; }
+
+.stage-picker header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.stage-picker header h2 { margin: 0; font-size: 20px; }
+
+.stage-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 8px;
+}
+
+.stage-grid button {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: 5px;
+  align-items: center;
+  padding: 5px;
+  margin: 0;
+  min-width: 0;
+  min-height: 44px;
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.15;
+  touch-action: pan-y;
+}
+
+.stage-preview {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  background-image: url("./checkpoint-previews.webp");
+  background-size: 100% 1300%;
+  background-position: 0 var(--preview-y);
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
 .game-hint {
   position: fixed;
   z-index: 7;
@@ -382,8 +445,8 @@ button:hover {
   display: none;
 }
 
-body:not(.is-control-editing) #mobileControls[data-expedition="flight"] :is(#touchShot, #touchHat, #touchSlam),
-body:not(.is-control-editing) #mobileControls:is([data-expedition="descent"], [data-expedition="base"]) .action-controls {
+#mobileControls[data-expedition="flight"] :is(#touchShot, #touchHat, #touchSlam),
+#mobileControls[data-expedition="descent"] :is(#touchJump, #touchCrawl, #touchSlam) {
   display: none;
 }
 
@@ -1048,59 +1111,9 @@ dialog h2 {
 }
 
 @media (hover: none) and (pointer: coarse) and (orientation: landscape) {
-  #mobileControls[data-expedition="flight"] {
-    --flight-pad-size: clamp(44px, 12vh, 60px);
-    --flight-pad-step: calc(var(--flight-pad-size) + 2px);
-    --flight-pad-left: calc(env(safe-area-inset-left) + clamp(16px, 4vw, 40px));
-    --flight-pad-bottom: calc(env(safe-area-inset-bottom) + 12px);
-  }
-
-  body:not(.is-control-editing) #mobileControls[data-expedition="flight"] :is(.move-button, #touchJump, #touchCrawl) {
-    left: calc(var(--flight-pad-left) + var(--flight-pad-column) * var(--flight-pad-step)) !important;
-    bottom: calc(var(--flight-pad-bottom) + var(--flight-pad-row) * var(--flight-pad-step)) !important;
-    top: auto !important;
-    right: auto !important;
-    width: var(--flight-pad-size) !important;
-    min-width: var(--flight-pad-size) !important;
-    height: var(--flight-pad-size) !important;
-    min-height: var(--flight-pad-size) !important;
-    transform: none !important;
-    font-size: 24px;
-  }
-
-  #mobileControls[data-expedition="flight"] .move-button[data-code="ArrowLeft"] {
-    --flight-pad-column: 0;
-    --flight-pad-row: 1;
-  }
-
-  #mobileControls[data-expedition="flight"] .move-button[data-code="ArrowRight"] {
-    --flight-pad-column: 2;
-    --flight-pad-row: 1;
-  }
-
-  #mobileControls[data-expedition="flight"] #touchJump {
-    --flight-pad-column: 1;
-    --flight-pad-row: 2;
-  }
-
-  #mobileControls[data-expedition="flight"] #touchCrawl {
-    --flight-pad-column: 1;
-    --flight-pad-row: 0;
-  }
-
-  body:not(.is-control-editing) #mobileControls[data-expedition="flight"] :is(#touchJump, #touchCrawl) .control-label {
+  #mobileControls[data-expedition="flight"] :is(#touchJump, #touchCrawl) .control-label {
     display: none;
   }
 
-  body:not(.is-control-editing) #mobileControls[data-expedition="flight"] :is(#touchJump, #touchCrawl) .control-icon {
-    font-size: 24px;
-  }
-
-  body:not(.is-control-editing) #mobileControls[data-expedition="flight"] #touchTail {
-    left: auto !important;
-    right: calc(env(safe-area-inset-right) + clamp(24px, 9vw, 96px)) !important;
-    top: auto !important;
-    bottom: calc(var(--flight-pad-bottom) + var(--flight-pad-step) * 0.45) !important;
-    transform: none !important;
-  }
+  #mobileControls[data-expedition="flight"] :is(.move-button, #touchJump .control-icon, #touchCrawl .control-icon) { font-size: 27px; }
 }
